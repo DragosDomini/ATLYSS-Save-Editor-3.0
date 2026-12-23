@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  BUILTIN_FIELD_CONFIG,
   CONFIG_PRESETS,
   DEMO_ATLYSS_SAVE,
   type ConfigPresetId,
@@ -136,7 +137,10 @@ export default function App() {
       const content = await file.text();
       const parsed = JSON.parse(content);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        setConfig(parsed as EditorConfig);
+        setConfig({
+          ...BUILTIN_FIELD_CONFIG,
+          ...(parsed as EditorConfig),
+        });
         setConfigPreset('custom');
         setCustomConfigName(file.name);
         notify(t.loadConfigSuccess);
@@ -349,19 +353,16 @@ export default function App() {
         }}
       />
 
-      {/* Centered Logo & Title — faithful to ASE.html, big & crisp */}
+      {/* Centered Combined Logo — faithful to ASE.html, transparent on parchment */}
       <header className="w-full max-w-4xl flex flex-col items-center text-center mb-6">
         <img
-          src="/image/logo.png"
-          alt="ATLYSS"
+          src="/image/atlyss_save_editor_logo.png"
+          alt={`ATLYSS ${t.title}`}
           referrerPolicy="no-referrer"
-          className="w-[240px] sm:w-[320px] h-auto object-contain select-none mb-2"
+          className="w-[300px] sm:w-[420px] h-auto object-contain select-none"
         />
-        <h1
-          id="title"
-          className="ase-title text-2xl sm:text-3xl font-bold tracking-wide text-parchment-900"
-        >
-          {t.title}
+        <h1 id="title" className="sr-only">
+          ATLYSS {t.title}
         </h1>
       </header>
 
@@ -420,8 +421,8 @@ export default function App() {
               <option value="combined">
                 {fmt(t.presetCombined, { count: CONFIG_PRESETS.combined.count })}
               </option>
-              <option value="72025.a3">
-                {fmt(t.preset72025, { count: CONFIG_PRESETS['72025.a3'].count })}
+              <option value="current">
+                {fmt(t.presetCurrent, { count: CONFIG_PRESETS.current.count })}
               </option>
               <option value="legacy">
                 {fmt(t.presetLegacy, { count: CONFIG_PRESETS.legacy.count })}
@@ -687,17 +688,22 @@ export default function App() {
 
           {showItems && (
             <div className="pt-4 border-t border-parchment-300/50">
-              <ItemBrowser t={t} onNotify={notify} />
+              <ItemBrowser language={language} t={t} onNotify={notify} />
             </div>
           )}
 
           {showGuide && (
             <div className="pt-4 border-t border-parchment-300/50">
-              <GuideView t={t} onNotify={notify} />
+              <GuideView language={language} t={t} onNotify={notify} />
             </div>
           )}
         </section>
       </main>
+
+      <footer className="w-full max-w-4xl mt-6 text-center text-xs text-parchment-900/80">
+        Originally created by <span className="font-bold">JingShing</span> · Updated by{' '}
+        <span className="font-bold">CyndyrAeternum/DragosDomini</span> · © 2026 · Save Editor v3.0 · ATLYSS 12026.a3
+      </footer>
 
       {/* Notice toast */}
       {notice && (

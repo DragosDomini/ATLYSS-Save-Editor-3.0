@@ -10,6 +10,10 @@ interface RecursiveEditorProps {
   onChange: (next: Record<string, unknown>) => void;
 }
 
+function formatFieldLabel(key: string): string {
+  return key.replace(/^_+/, '') || key;
+}
+
 interface SearchableOptionProps {
   value: string;
   config: FieldConfig;
@@ -27,17 +31,38 @@ function SearchableOptionSelect({
 }: SearchableOptionProps) {
   const [filter, setFilter] = useState('');
   const options = useMemo(() => config.options ?? [], [config.options]);
+  const allowsEmpty = useMemo(() => options.includes(''), [options]);
+  const nonEmptyOptions = useMemo(() => options.filter((opt) => opt !== ''), [options]);
+  const isCompact = nonEmptyOptions.length <= 20;
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    const list = q
-      ? options.filter((opt) => opt.toLowerCase().includes(q))
-      : options;
+    const list =
+      !isCompact && q
+        ? nonEmptyOptions.filter((opt) => opt.toLowerCase().includes(q))
+        : nonEmptyOptions;
     if (value && !list.includes(value)) {
       return [value, ...list];
     }
     return list;
-  }, [options, filter, value]);
+  }, [nonEmptyOptions, filter, value, isCompact]);
+
+  if (isCompact) {
+    return (
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full sm:w-44 rounded border border-parchment-300 bg-white/95 px-2.5 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500 focus:ring-1 focus:ring-ember-500/30"
+      >
+        {(allowsEmpty || !value) && <option value="">{emptyOption}</option>}
+        {filtered.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
+      </select>
+    );
+  }
 
   return (
     <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto sm:min-w-[340px]">
@@ -53,14 +78,12 @@ function SearchableOptionSelect({
         onChange={(e) => onChange(e.target.value)}
         className="w-full sm:flex-1 rounded border border-parchment-300 bg-white/95 px-2.5 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500 focus:ring-1 focus:ring-ember-500/30"
       >
-        <option value="">{emptyOption}</option>
-        {filtered
-          .filter((opt) => opt !== '')
-          .map((opt) => (
-            <option key={opt} value={opt}>
-              {opt}
-            </option>
-          ))}
+        {(allowsEmpty || !value) && <option value="">{emptyOption}</option>}
+        {filtered.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
       </select>
     </div>
   );
@@ -89,15 +112,58 @@ function NodeEditor({
 }: NodeEditorProps) {
   const [collapsed, setCollapsed] = useState(depth >= 2);
   const fieldConfig = config[fieldKey];
+  const cleanLabel = formatFieldLabel(label);
   const displayLabel = fieldConfig?.displayName
-    ? `${fieldConfig.displayName} (${label})`
-    : label;
+    ? `${fieldConfig.displayName} (${cleanLabel})`
+    : cleanLabel;
+
+  if (
+    fieldConfig?.labeledOptions &&
+    (typeof value === 'number' || typeof value === 'string' || value === null || value === undefined)
+  ) {
+    const isNumeric =
+      typeof value === 'number' ||
+      fieldConfig.labeledOptions.every((opt) => typeof opt.value === 'number');
+    const currentKey = value === null || value === undefined ? '' : String(value);
+    const hasMatch = fieldConfig.labeledOptions.some((opt) => String(opt.value) === currentKey);
+    const opts = hasMatch || currentKey === ''
+      ? fieldConfig.labeledOptions
+      : [{ value: value as string | number, label: currentKey }, ...fieldConfig.labeledOptions];
+
+    return (
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2.5 border-b border-parchment-300/60">
+        <div className="min-w-0">
+          <span className="text-sm font-medium text-parchment-800" title={label}>{displayLabel}</span>
+        </div>
+        <select
+          value={currentKey}
+          onChange={(e) => {
+            const raw = e.target.value;
+            if (isNumeric) {
+              const num = Number(raw);
+              onUpdate(Number.isNaN(num) ? 0 : num);
+            } else {
+              onUpdate(raw);
+            }
+          }}
+          className="w-full sm:w-44 rounded border border-parchment-300 bg-white/95 px-2.5 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500 focus:ring-1 focus:ring-ember-500/30"
+        >
+          {currentKey === '' && <option value="">{t.emptyOption}</option>}
+          {opts.map((opt) => (
+            <option key={String(opt.value)} value={String(opt.value)}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
 
   if (fieldConfig?.options && (typeof value === 'string' || value === null || value === undefined)) {
     return (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2.5 border-b border-parchment-300/60">
         <div className="min-w-0">
-          <span className="text-sm font-medium text-parchment-800">{displayLabel}</span>
+          <span className="text-sm font-medium text-parchment-800" title={label}>{displayLabel}</span>
         </div>
         <SearchableOptionSelect
           value={typeof value === 'string' ? value : ''}
@@ -113,7 +179,7 @@ function NodeEditor({
   if (typeof value === 'boolean') {
     return (
       <div className="flex items-center justify-between gap-4 py-2.5 border-b border-parchment-300/60">
-        <label className="text-sm font-medium text-parchment-800 select-none flex-1">
+        <label className="text-sm font-medium text-parchment-800 select-none flex-1" title={label}>
           {displayLabel}
         </label>
         <div className="flex items-center gap-3">
@@ -146,7 +212,7 @@ function NodeEditor({
   if (typeof value === 'number') {
     return (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2.5 border-b border-parchment-300/60">
-        <label className="text-sm font-medium text-parchment-800 truncate">{displayLabel}</label>
+        <label className="text-sm font-medium text-parchment-800 truncate" title={label}>{displayLabel}</label>
         <div className="flex items-center gap-2">
           <input
             type="number"
@@ -175,7 +241,7 @@ function NodeEditor({
   if (typeof value === 'string' || value === null) {
     return (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2.5 border-b border-parchment-300/60">
-        <label className="text-sm font-medium text-parchment-800 truncate">{displayLabel}</label>
+        <label className="text-sm font-medium text-parchment-800 truncate" title={label}>{displayLabel}</label>
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <input
             type="text"
@@ -224,7 +290,7 @@ function NodeEditor({
             ) : (
               <ChevronDown className="w-4 h-4 text-parchment-500" />
             )}
-            <span>{displayLabel}</span>
+            <span title={label}>{displayLabel}</span>
             <span className="text-xs font-normal text-parchment-500 tabular-nums ms-1">
               ({value.length})
             </span>
@@ -287,7 +353,7 @@ function NodeEditor({
             ) : (
               <ChevronDown className="w-4 h-4 text-parchment-500" />
             )}
-            <span>{displayLabel}</span>
+            <span title={label}>{displayLabel}</span>
             <span className="text-xs font-normal text-parchment-500 tabular-nums ms-1">
               ({entries.length})
             </span>

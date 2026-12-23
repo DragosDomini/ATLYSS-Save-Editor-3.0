@@ -1,43 +1,75 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Search } from 'lucide-react';
-import { DEFAULT_CONFIG, parseLevelItemText, type CatalogItem } from '../data/atlyssItems';
-import { fmt, type TranslationSet } from '../data/translations';
+import {
+  DEFAULT_CONFIG,
+  getItemAddedVersion,
+  isObtainableItem,
+  ITEM_UPDATE_VERSIONS,
+  parseLevelItemText,
+  type CatalogItem,
+  type ItemCategoryKey,
+  type ItemUpdateVersion,
+} from '../data/atlyssItems';
+import { UPDATE_FILTER_LABELS } from '../data/updateLabels';
+import { fmt, type LanguageCode, type TranslationSet } from '../data/translations';
 
 interface ItemBrowserProps {
+  language: LanguageCode;
   t: TranslationSet;
   onNotify: (msg: string) => void;
 }
 
-export function ItemBrowser({ t, onNotify }: ItemBrowserProps) {
+export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<string>('ALL');
+  const [category, setCategory] = useState<'ALL' | ItemCategoryKey>('ALL');
+  const [updateFilter, setUpdateFilter] = useState<'ALL' | ItemUpdateVersion>('ALL');
   const [sortBy, setSortBy] = useState<'name' | 'level'>('name');
   const [copiedName, setCopiedName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const ul = UPDATE_FILTER_LABELS[language];
+
   useEffect(() => {
     let active = true;
-    fetch('/data/level_item.txt')
-      .then((res) => (res.ok ? res.text() : ''))
-      .then((text) => {
+    Promise.all([
+      fetch('/data/level_item.txt').then((res) => (res.ok ? res.text() : '')).catch(() => ''),
+      fetch('/data/level_item_legacy.txt').then((res) => (res.ok ? res.text() : '')).catch(() => ''),
+    ])
+      .then(([currentText, legacyText]) => {
         if (!active) return;
-        const parsed = text ? parseLevelItemText(text) : [];
-        if (parsed.length > 0) {
-          setItems(parsed);
+        const currentItems = currentText ? parseLevelItemText(currentText, '72025.a3') : [];
+        const legacyItems = legacyText ? parseLevelItemText(legacyText, 'Beta 1.5.8a') : [];
+
+        const merged = new Map<string, CatalogItem>();
+        // Add current 72025.a3 items first so their updated category/level win
+        for (const item of currentItems) {
+          merged.set(item.name.toLowerCase(), item);
+        }
+        // Add legacy Beta 1.5.8a items that were not in the 72025.a3 list
+        for (const item of legacyItems) {
+          const key = item.name.toLowerCase();
+          if (!merged.has(key)) {
+            merged.set(key, { ...item, addedIn: 'Beta 1.5.8a' });
+          } else {
+            const existing = merged.get(key)!;
+            merged.set(key, { ...existing, addedIn: 'Beta 1.5.8a' });
+          }
+        }
+
+        if (merged.size > 0) {
+          setItems(Array.from(merged.values()));
         } else {
           const fallback = (DEFAULT_CONFIG._itemName?.options ?? [])
-            .filter(Boolean)
-            .map((name) => ({ name, category: 'Item', level: null }));
+            .filter(isObtainableItem)
+            .map((name) => ({
+              name,
+              category: 'item' as ItemCategoryKey,
+              level: null,
+              addedIn: getItemAddedVersion(name),
+            }));
           setItems(fallback);
         }
-      })
-      .catch(() => {
-        if (!active) return;
-        const fallback = (DEFAULT_CONFIG._itemName?.options ?? [])
-          .filter(Boolean)
-          .map((name) => ({ name, category: 'Item', level: null }));
-        setItems(fallback);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -48,16 +80,23 @@ export function ItemBrowser({ t, onNotify }: ItemBrowserProps) {
   }, []);
 
   const categories = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<ItemCategoryKey>();
     items.forEach((item) => set.add(item.category));
-    return ['ALL', ...Array.from(set).sort()];
+    return ['ALL', ...Array.from(set).sort()] as ('ALL' | ItemCategoryKey)[];
   }, [items]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = items.filter((item) => {
       if (category !== 'ALL' && item.category !== category) return false;
-      if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) {
+      if (updateFilter !== 'ALL' && item.addedIn !== updateFilter) return false;
+      const catLabel = t.categories[item.category] ?? item.category;
+      if (
+        q &&
+        !item.name.toLowerCase().includes(q) &&
+        !catLabel.toLowerCase().includes(q) &&
+        !item.addedIn.toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
@@ -70,7 +109,7 @@ export function ItemBrowser({ t, onNotify }: ItemBrowserProps) {
       }
       return a.name.localeCompare(b.name);
     });
-  }, [items, query, category, sortBy]);
+  }, [items, query, category, updateFilter, sortBy, t.categories]);
 
   const copyItemName = async (name: string) => {
     try {
@@ -99,9 +138,36 @@ export function ItemBrowser({ t, onNotify }: ItemBrowserProps) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.searchItemsPlaceholder}
-              className="ps-9 pe-3 py-1.5 w-56 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 placeholder:text-parchment-500 focus:outline-none focus:border-ember-500"
+              className="ps-9 pe-3 py-1.5 w-48 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 placeholder:text-parchment-500 focus:outline-none focus:border-ember-500"
             />
           </div>
+
+          <select
+            aria-label={ul.colUpdate}
+            value={updateFilter}
+            onChange={(e) => setUpdateFilter(e.target.value as 'ALL' | ItemUpdateVersion)}
+            className="px-2.5 py-1.5 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
+          >
+            <option value="ALL">{ul.allUpdates}</option>
+            {ITEM_UPDATE_VERSIONS.map((ver) => (
+              <option key={ver} value={ver}>
+                {ver}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t.colCategory}
+            value={category}
+            onChange={(e) => setCategory(e.target.value as 'ALL' | ItemCategoryKey)}
+            className="px-2.5 py-1.5 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
+          >
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat === 'ALL' ? t.allCategories : (t.categories[cat] ?? cat)}
+              </option>
+            ))}
+          </select>
 
           <select
             value={sortBy}
@@ -112,23 +178,6 @@ export function ItemBrowser({ t, onNotify }: ItemBrowserProps) {
             <option value="level">{t.sortLevel}</option>
           </select>
         </div>
-      </div>
-
-      <div className="flex flex-wrap gap-1.5">
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setCategory(cat)}
-            className={`px-2.5 py-1 rounded text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-              category === cat
-                ? 'bg-ember-500 text-white'
-                : 'bg-parchment-100/80 text-parchment-700 hover:bg-parchment-200/90'
-            }`}
-          >
-            {cat === 'ALL' ? t.allCategories : cat}
-          </button>
-        ))}
       </div>
 
       {loading ? (
@@ -142,6 +191,7 @@ export function ItemBrowser({ t, onNotify }: ItemBrowserProps) {
               <tr className="border-b border-parchment-300 text-xs font-bold text-parchment-700">
                 <th className="py-2 pe-4 text-start">{t.colItemName}</th>
                 <th className="py-2 pe-4 text-start">{t.colCategory}</th>
+                <th className="py-2 pe-4 text-start">{ul.colUpdate}</th>
                 <th className="py-2 pe-4 text-end">{t.colLevel}</th>
                 <th className="py-2 text-end w-24">{t.colAction}</th>
               </tr>
@@ -155,7 +205,12 @@ export function ItemBrowser({ t, onNotify }: ItemBrowserProps) {
                   <td className="py-2 pe-4 text-sm font-medium text-parchment-900">
                     {item.name}
                   </td>
-                  <td className="py-2 pe-4 text-xs text-parchment-600">{item.category}</td>
+                  <td className="py-2 pe-4 text-xs text-parchment-600">
+                    {t.categories[item.category] ?? item.category}
+                  </td>
+                  <td className="py-2 pe-4 text-xs font-mono text-parchment-700 whitespace-nowrap">
+                    {item.addedIn}
+                  </td>
                   <td className="py-2 pe-4 text-xs font-mono tabular-nums text-end text-parchment-700">
                     {item.level !== null ? item.level : '—'}
                   </td>

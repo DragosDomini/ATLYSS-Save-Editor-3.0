@@ -1,24 +1,159 @@
 import defaultItemConfigJson from './defaultItemConfig.json';
 import legacyItemConfigJson from './legacyItemConfig.json';
 
+export interface FieldOption {
+  value: string | number;
+  label: string;
+}
+
 export interface FieldConfig {
   displayName?: string;
   options?: string[];
+  labeledOptions?: FieldOption[];
 }
 
 export type EditorConfig = Record<string, FieldConfig>;
 
-export const CONFIG_72025_A3: EditorConfig = defaultItemConfigJson as EditorConfig;
-export const CONFIG_LEGACY: EditorConfig = legacyItemConfigJson as EditorConfig;
+/**
+ * Items present in game data files that cannot be attained through normal gameplay
+ * (developer test equipment and scrapped/unused items).
+ */
+export const UNOBTAINABLE_ITEMS = new Set<string>([
+  'Test Chestpiece',
+  'Test Pants',
+  'Test Ring',
+  'Bronze Arrows',
+]);
+
+export function normalizeItemName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed === 'woodFishRod') return 'Wooden Rod';
+  return trimmed;
+}
+
+export function isObtainableItem(name: string): boolean {
+  const normalized = normalizeItemName(name);
+  if (!normalized) return false;
+  return !UNOBTAINABLE_ITEMS.has(normalized);
+}
+
+function cleanConfig(raw: EditorConfig): EditorConfig {
+  const result: EditorConfig = {};
+  for (const [key, field] of Object.entries(raw)) {
+    if (field.options) {
+      const cleaned = Array.from(
+        new Set(
+          field.options
+            .map((opt) => normalizeItemName(opt))
+            .filter((opt) => (key === '_itemName' ? isObtainableItem(opt) : Boolean(opt)))
+        )
+      );
+      result[key] = {
+        ...field,
+        options: ['', ...cleaned],
+      };
+    } else {
+      result[key] = field;
+    }
+  }
+  return result;
+}
+
+export const PLAYABLE_RACES = [
+  'Byrdle',
+  'Chang',
+  'Imp',
+  'Kubold',
+  'Poon',
+] as const;
+
+export const PLAYABLE_CLASSES = [
+  'Novice',
+  'Fighter',
+  'Mystic',
+  'Bandit',
+  'Paladin',
+  'Magus',
+  'Bishop',
+] as const;
+
+export const ENCHANTMENT_MODIFIERS: readonly FieldOption[] = [
+  { value: 0, label: 'None (0)' },
+  { value: 1, label: 'Guardian (1)' },
+  { value: 2, label: 'Killer (2)' },
+  { value: 3, label: 'Magical (3)' },
+  { value: 4, label: 'Precise (4)' },
+  { value: 5, label: 'Lively (5)' },
+  { value: 6, label: 'Manafont (6)' },
+  { value: 7, label: 'Energetic (7)' },
+  { value: 8, label: 'Molten (8)' },
+  { value: 9, label: 'Tidal (9)' },
+  { value: 10, label: 'Druidic (10)' },
+  { value: 11, label: 'Earthen (11)' },
+  { value: 12, label: 'Divine (12)' },
+  { value: 13, label: 'Eldritch (13)' },
+];
+
+export const ENCHANTMENT_TAGS = [
+  '',
+  'Guardian',
+  'Killer',
+  'Magical',
+  'Precise',
+  'Lively',
+  'Manafont',
+  'Energetic',
+  'Molten',
+  'Tidal',
+  'Druidic',
+  'Earthen',
+  'Divine',
+  'Eldritch',
+] as const;
+
+export const CLASS_ID_OPTIONS: readonly FieldOption[] = [
+  { value: 0, label: 'Novice (0)' },
+  { value: 1, label: 'Fighter (1)' },
+  { value: 2, label: 'Mystic (2)' },
+  { value: 3, label: 'Bandit (3)' },
+];
+
+export const BUILTIN_FIELD_CONFIG: EditorConfig = {
+  _raceTag: {
+    options: [...PLAYABLE_RACES],
+  },
+  _classTag: {
+    options: [...PLAYABLE_CLASSES],
+  },
+  _classID: {
+    labeledOptions: [...CLASS_ID_OPTIONS],
+  },
+  _modifierID: {
+    labeledOptions: [...ENCHANTMENT_MODIFIERS],
+  },
+  _modifierTag: {
+    options: [...ENCHANTMENT_TAGS],
+  },
+};
+
+export const CONFIG_CURRENT: EditorConfig = {
+  ...BUILTIN_FIELD_CONFIG,
+  ...cleanConfig(defaultItemConfigJson as EditorConfig),
+};
+export const CONFIG_LEGACY: EditorConfig = {
+  ...BUILTIN_FIELD_CONFIG,
+  ...cleanConfig(legacyItemConfigJson as EditorConfig),
+};
 
 const combinedItems = Array.from(
   new Set([
-    ...(CONFIG_72025_A3._itemName?.options ?? []).filter(Boolean),
-    ...(CONFIG_LEGACY._itemName?.options ?? []).filter(Boolean),
+    ...(CONFIG_CURRENT._itemName?.options ?? []).filter(isObtainableItem),
+    ...(CONFIG_LEGACY._itemName?.options ?? []).filter(isObtainableItem),
   ])
 ).sort((a, b) => a.localeCompare(b));
 
 export const COMBINED_CONFIG: EditorConfig = {
+  ...BUILTIN_FIELD_CONFIG,
   _itemName: {
     displayName: 'item name',
     options: ['', ...combinedItems],
@@ -27,93 +162,153 @@ export const COMBINED_CONFIG: EditorConfig = {
 
 export const DEFAULT_CONFIG: EditorConfig = COMBINED_CONFIG;
 
-export type ConfigPresetId = 'combined' | '72025.a3' | 'legacy' | 'custom';
+export type ConfigPresetId = 'combined' | 'current' | 'legacy' | 'custom';
 
 export const CONFIG_PRESETS: Record<
   Exclude<ConfigPresetId, 'custom'>,
-  { label: string; config: EditorConfig; count: number }
+  { config: EditorConfig; count: number }
 > = {
   combined: {
-    label: `All Items (72025.a3 + Legacy · ${combinedItems.length})`,
     config: COMBINED_CONFIG,
     count: combinedItems.length,
   },
-  '72025.a3': {
-    label: `72025.a3 (${(CONFIG_72025_A3._itemName?.options ?? []).filter(Boolean).length})`,
-    config: CONFIG_72025_A3,
-    count: (CONFIG_72025_A3._itemName?.options ?? []).filter(Boolean).length,
+  current: {
+    config: CONFIG_CURRENT,
+    count: (CONFIG_CURRENT._itemName?.options ?? []).filter(isObtainableItem).length,
   },
   legacy: {
-    label: `Legacy Beta (${(CONFIG_LEGACY._itemName?.options ?? []).filter(Boolean).length})`,
     config: CONFIG_LEGACY,
-    count: (CONFIG_LEGACY._itemName?.options ?? []).filter(Boolean).length,
+    count: (CONFIG_LEGACY._itemName?.options ?? []).filter(isObtainableItem).length,
   },
 };
 
-export interface CatalogItem {
-  name: string;
-  category: string;
-  level: number | null;
+export type ItemCategoryKey =
+  | 'helm'
+  | 'cape'
+  | 'chest'
+  | 'leggings'
+  | 'shield'
+  | 'ring'
+  | 'weapon'
+  | 'consumable'
+  | 'statusConsumable'
+  | 'material'
+  | 'skillScroll'
+  | 'dye'
+  | 'classTome'
+  | 'fishingRod'
+  | 'armor'
+  | 'item'
+  | 'misc';
+
+export type ItemUpdateVersion = 'Beta 1.5.8a' | '72025.a3';
+
+export const ITEM_UPDATE_VERSIONS: readonly ItemUpdateVersion[] = [
+  'Beta 1.5.8a',
+  '72025.a3',
+];
+
+const legacyItemNameSet = new Set(
+  (CONFIG_LEGACY._itemName?.options ?? [])
+    .filter(isObtainableItem)
+    .map((name) => normalizeItemName(name).toLowerCase())
+);
+
+export function getItemAddedVersion(name: string): ItemUpdateVersion {
+  const normalized = normalizeItemName(name).toLowerCase();
+  return legacyItemNameSet.has(normalized) ? 'Beta 1.5.8a' : '72025.a3';
 }
 
-export function parseLevelItemText(raw: string): CatalogItem[] {
+export interface CatalogItem {
+  name: string;
+  category: ItemCategoryKey;
+  level: number | null;
+  addedIn: ItemUpdateVersion;
+}
+
+function mapCategoryCode(code: string): ItemCategoryKey {
+  const map: Record<string, ItemCategoryKey> = {
+    HELM: 'helm',
+    CAPE: 'cape',
+    CHESTPIECE: 'chest',
+    LEGGINGS: 'leggings',
+    SHIELD: 'shield',
+    RING: 'ring',
+    WEAPON: 'weapon',
+    CONSUMABLE: 'consumable',
+    STATUSCONSUMABLE: 'statusConsumable',
+    TRADE: 'material',
+    SKILLSCROLL: 'skillScroll',
+    DYE: 'dye',
+    CLASS: 'classTome',
+    CLASSTOME: 'classTome',
+    FISHROD: 'fishingRod',
+    ARMOR: 'armor',
+  };
+  return map[code] ?? 'misc';
+}
+
+export function parseLevelItemText(
+  raw: string,
+  defaultUpdate?: ItemUpdateVersion
+): CatalogItem[] {
   const lines = raw.split(/\r?\n/);
   const items: CatalogItem[] = [];
+  const seen = new Set<string>();
 
   for (const rawLine of lines) {
-    const line = rawLine.trim();
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const line = trimmed.includes('\\')
+      ? trimmed.split('\\').pop()!.trim()
+      : trimmed;
     if (!line) continue;
+    // Skip stray internal Unity asset entries present in level_item.txt
+    if (
+      line.startsWith('weaponProjectileSet_') ||
+      line.startsWith('_animOverride_') ||
+      line.startsWith('_coldgeist_bell_') ||
+      line.includes('CONDITION_')
+    ) {
+      continue;
+    }
+
+    let name = line;
+    let level: number | null = null;
+    let category: ItemCategoryKey = 'misc';
 
     const match = line.match(/^\(lv-(\d+)\)\s+([A-Z0-9]+)_(.+)$/);
     if (match) {
-      items.push({
-        level: Number(match[1]),
-        category: formatCategory(match[2]),
-        name: match[3].trim(),
-      });
-      continue;
+      level = Number(match[1]);
+      category = mapCategoryCode(match[2]);
+      name = normalizeItemName(match[3]);
+    } else {
+      const fallbackMatch = line.match(/^([A-Z0-9]+)_(.+)$/);
+      if (fallbackMatch) {
+        category = mapCategoryCode(fallbackMatch[1]);
+        name = normalizeItemName(fallbackMatch[2]);
+      } else {
+        name = normalizeItemName(line);
+      }
     }
 
-    const fallbackMatch = line.match(/^([A-Z0-9]+)_(.+)$/);
-    if (fallbackMatch) {
-      items.push({
-        level: null,
-        category: formatCategory(fallbackMatch[1]),
-        name: fallbackMatch[2].trim(),
-      });
-      continue;
-    }
+    if (!isObtainableItem(name)) continue;
+    const dedupeKey = `${category}:${name.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
 
     items.push({
-      level: null,
-      category: 'Misc',
-      name: line,
+      name,
+      category,
+      level,
+      addedIn:
+        defaultUpdate === 'Beta 1.5.8a' || legacyItemNameSet.has(name.toLowerCase())
+          ? 'Beta 1.5.8a'
+          : '72025.a3',
     });
   }
 
   return items;
-}
-
-function formatCategory(code: string): string {
-  const map: Record<string, string> = {
-    HELM: 'Helm',
-    CAPE: 'Cape',
-    CHESTPIECE: 'Chest',
-    LEGGINGS: 'Leggings',
-    SHIELD: 'Shield',
-    RING: 'Ring',
-    WEAPON: 'Weapon',
-    CONSUMABLE: 'Consumable',
-    STATUSCONSUMABLE: 'Tome / Status',
-    TRADE: 'Material',
-    SKILLSCROLL: 'Skill Scroll',
-    DYE: 'Dye',
-    CLASS: 'Class Tome',
-    FISHROD: 'Fishing Rod',
-    ARMOR: 'Armor',
-  };
-  if (map[code]) return map[code];
-  return code.charAt(0) + code.slice(1).toLowerCase();
 }
 
 export const DEMO_ATLYSS_SAVE = {

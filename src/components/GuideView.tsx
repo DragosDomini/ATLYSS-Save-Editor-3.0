@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
 import { Check, Copy, Image as ImageIcon } from 'lucide-react';
-import type { TranslationSet } from '../data/translations';
+import { GUIDE_TRANSLATIONS } from '../data/guideTranslations';
+import type { LanguageCode, TranslationSet } from '../data/translations';
 
 interface GuideViewProps {
+  language: LanguageCode;
   t: TranslationSet;
   onNotify: (msg: string) => void;
 }
 
 const STEAM_PATH = 'Steam\\steamapps\\common\\ATLYSS\\ATLYSS_Data\\profileCollections';
 
-export function GuideView({ t, onNotify }: GuideViewProps) {
+export function GuideView({ language, t, onNotify }: GuideViewProps) {
   const [copiedPath, setCopiedPath] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+
+  const g = GUIDE_TRANSLATIONS[language];
 
   const handleCopyPath = async () => {
     try {
@@ -26,32 +30,47 @@ export function GuideView({ t, onNotify }: GuideViewProps) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start text-start">
-      <div className="lg:col-span-7 space-y-5">
+      <div className="lg:col-span-7 space-y-6">
         <div>
-          <h2 className="text-lg font-bold text-parchment-900">{t.guideTitle}</h2>
-          <p className="text-xs text-parchment-700 mt-1">{t.guideSubtitle}</p>
+          <h2 className="text-lg font-bold text-parchment-900">{g.title}</h2>
+          <p className="text-xs text-parchment-700 mt-1">{g.subtitle}</p>
         </div>
 
-        <ol className="space-y-3 text-sm text-parchment-800 leading-relaxed list-decimal list-inside">
-          <li>
-            <span className="font-bold text-parchment-900">{t.guideStep1Title}</span>{' '}
-            {t.guideStep1Body}
-          </li>
-          <li>
-            <span className="font-bold text-parchment-900">{t.guideStep2Title}</span>{' '}
-            {t.guideStep2Body}
-          </li>
-          <li>
-            <span className="font-bold text-parchment-900">{t.guideStep3Title}</span>{' '}
-            {t.guideStep3Body}
-          </li>
-          <li>
-            <span className="font-bold text-parchment-900">{t.guideStep4Title}</span>{' '}
-            {t.guideStep4Body}
-          </li>
+        <ol className="space-y-3.5 text-sm text-parchment-800 leading-relaxed list-decimal list-outside ps-5">
+          {g.steps.map((step, idx) => (
+            <li key={idx}>
+              <span className="font-bold text-parchment-900">{step.title}.</span>{' '}
+              <span>{step.body}</span>
+            </li>
+          ))}
         </ol>
 
-        <div className="pt-3 border-t border-parchment-300/70 space-y-2">
+        <div className="pt-4 border-t border-parchment-300/70 space-y-2.5">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-parchment-700">
+            {g.controlsTitle}
+          </h3>
+          <dl className="space-y-2 text-xs text-parchment-800 leading-relaxed">
+            {g.controls.map((ctrl, idx) => (
+              <div key={idx}>
+                <dt className="inline font-bold text-parchment-900">{ctrl.name}: </dt>
+                <dd className="inline">{ctrl.desc}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        <div className="pt-4 border-t border-parchment-300/70 space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-parchment-700">
+            {g.tipsTitle}
+          </h3>
+          <ul className="space-y-1.5 text-xs text-parchment-800 leading-relaxed list-disc list-outside ps-5">
+            {g.tips.map((tip, idx) => (
+              <li key={idx}>{tip}</li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="pt-4 border-t border-parchment-300/70 space-y-2">
           <p className="text-xs font-bold text-parchment-700">{t.steamPathLabel}</p>
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
             <code
@@ -72,7 +91,7 @@ export function GuideView({ t, onNotify }: GuideViewProps) {
         </div>
       </div>
 
-      <div className="lg:col-span-5 space-y-2">
+      <div className="lg:col-span-5 space-y-2 lg:sticky lg:top-6">
         <p className="text-xs font-bold text-parchment-700">{t.dropdownRefLabel}</p>
         {imgFailed ? (
           <div className="rounded border border-parchment-300 bg-parchment-100/80 p-8 flex flex-col items-center justify-center text-center text-parchment-600">
