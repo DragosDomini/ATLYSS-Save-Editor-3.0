@@ -14,6 +14,11 @@ import {
   Sword,
 } from 'lucide-react';
 import type { ItemCategoryKey } from '../data/atlyssItems';
+import {
+  getBackendIconUrl,
+  getDirectWikiIconUrl,
+  isStaticHostMode,
+} from '../lib/liveDataApi';
 
 interface ItemIconProps {
   name: string;
@@ -55,30 +60,42 @@ function getFallbackIcon(category?: ItemCategoryKey, className = 'w-3.5 h-3.5') 
 }
 
 export function ItemIcon({ name, category, size = 'md' }: ItemIconProps) {
-  const [failed, setFailed] = useState(false);
+  const [sourceStage, setSourceStage] = useState<'backend' | 'direct' | 'failed'>(() =>
+    isStaticHostMode() ? 'direct' : 'backend'
+  );
 
   useEffect(() => {
-    setFailed(false);
+    setSourceStage(isStaticHostMode() ? 'direct' : 'backend');
   }, [name]);
 
   const trimmed = name.trim();
   const boxClass = size === 'sm' ? 'w-6 h-6' : 'w-7 h-7';
   const fallbackClass = size === 'sm' ? 'w-3 h-3' : 'w-3.5 h-3.5';
 
+  const imgSrc =
+    sourceStage === 'backend'
+      ? getBackendIconUrl(trimmed)
+      : sourceStage === 'direct'
+        ? getDirectWikiIconUrl(trimmed)
+        : '';
+
   return (
     <span
       className={`${boxClass} inline-flex items-center justify-center rounded border border-parchment-300/70 bg-parchment-100/70 text-parchment-500 shrink-0 overflow-hidden`}
       aria-hidden="true"
     >
-      {!trimmed || failed ? (
+      {!trimmed || sourceStage === 'failed' ? (
         getFallbackIcon(category, fallbackClass)
       ) : (
         <img
-          src={`/api/item-icon?name=${encodeURIComponent(trimmed)}`}
+          src={imgSrc}
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
+          referrerPolicy="no-referrer"
+          onError={() =>
+            setSourceStage((prev) => (prev === 'backend' ? 'direct' : 'failed'))
+          }
           className="w-full h-full object-contain p-0.5"
         />
       )}

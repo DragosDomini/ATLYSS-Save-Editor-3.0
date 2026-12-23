@@ -43,6 +43,8 @@ import {
   PATCH_NOTES_LABELS,
   type PatchNoteEntry,
 } from './data/patchNotes';
+import { assetUrl } from './lib/assetUrl';
+import { fetchLiveItemsClient, fetchPatchNotesClient } from './lib/liveDataApi';
 
 interface SaveFile {
   id: string;
@@ -132,10 +134,8 @@ export default function App() {
   const fetchLiveItems = useCallback(async (force = false, signal?: AbortSignal) => {
     setLiveItemsLoading(true);
     try {
-      const res = await fetch(force ? '/api/items?refresh=1' : '/api/items', { signal });
-      if (!res.ok) return;
-      const data = (await res.json()) as LiveItemsPayload;
-      if (Array.isArray(data.items) && data.items.length > 0) {
+      const data = await fetchLiveItemsClient(force, signal);
+      if (data && Array.isArray(data.items) && data.items.length > 0) {
         setLiveItemsData(data);
       }
     } catch {
@@ -153,11 +153,10 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/patch-notes', { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { notes?: PatchNoteEntry[] } | null) => {
-        if (data && Array.isArray(data.notes) && data.notes.length > 0) {
-          setPatchNotes(data.notes);
+    fetchPatchNotesClient(controller.signal)
+      .then((notes) => {
+        if (notes && notes.length > 0) {
+          setPatchNotes(notes);
         }
       })
       .catch(() => {
@@ -520,7 +519,7 @@ export default function App() {
           className="inline-flex items-center justify-center bg-transparent border-0 p-0 focus:outline-none active:scale-95 transition-transform duration-150 cursor-pointer"
         >
           <img
-            src="/image/atlyss_save_editor_logo.png"
+            src={assetUrl('image/atlyss_save_editor_logo.png')}
             alt={`ATLYSS ${t.title}`}
             referrerPolicy="no-referrer"
             className="ase-float-logo w-[300px] sm:w-[420px] h-auto object-contain select-none"

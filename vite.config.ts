@@ -2,7 +2,12 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const rawBase = process.env.VITE_BASE_PATH || './';
+const appBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+const manifestRoot = appBase === './' ? './' : appBase;
+
 export default defineConfig({
+  base: appBase,
   plugins: [
     react(),
     VitePWA({
@@ -27,7 +32,7 @@ export default defineConfig({
         'config/item_config.json',
       ],
       manifest: {
-        id: '/',
+        id: manifestRoot,
         name: 'ATLYSS Save Editor',
         short_name: 'ATLYSS Edit',
         description:
@@ -35,23 +40,23 @@ export default defineConfig({
         theme_color: '#eedcc7',
         background_color: '#eedcc7',
         display: 'standalone',
-        start_url: '/',
-        scope: '/',
+        start_url: manifestRoot,
+        scope: manifestRoot,
         icons: [
           {
-            src: '/pwa-192x192.png',
+            src: 'pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-512x512.png',
+            src: 'pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-maskable-512x512.png',
+            src: 'pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',

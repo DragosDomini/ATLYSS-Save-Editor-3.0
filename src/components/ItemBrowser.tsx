@@ -17,6 +17,7 @@ import { fmt, type LanguageCode, type TranslationSet } from '../data/translation
 import { ItemIcon } from './ItemIcon';
 import { AtlyssLoadingIcon } from './AtlyssLoadingIcon';
 import { SmoothSelect } from './SmoothSelect';
+import { assetUrl } from '../lib/assetUrl';
 
 interface ItemBrowserProps {
   language: LanguageCode;
@@ -48,8 +49,8 @@ export function ItemBrowser({
   useEffect(() => {
     let active = true;
     Promise.all([
-      fetch('/data/level_item.txt').then((res) => (res.ok ? res.text() : '')).catch(() => ''),
-      fetch('/data/level_item_legacy.txt').then((res) => (res.ok ? res.text() : '')).catch(() => ''),
+      fetch(assetUrl('data/level_item.txt')).then((res) => (res.ok ? res.text() : '')).catch(() => ''),
+      fetch(assetUrl('data/level_item_legacy.txt')).then((res) => (res.ok ? res.text() : '')).catch(() => ''),
     ])
       .then(([currentText, legacyText]) => {
         if (!active) return;

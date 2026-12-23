@@ -8,6 +8,7 @@ import {
 import type { LanguageCode } from '../data/translations';
 import { AtlyssLoadingIcon } from './AtlyssLoadingIcon';
 import { SmoothSelect } from './SmoothSelect';
+import { fetchPatchNotesClient } from '../lib/liveDataApi';
 
 interface PatchNotesViewProps {
   language: LanguageCode;
@@ -37,13 +38,11 @@ export function PatchNotesView({
   const loadLiveNotes = async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const res = await fetch('/api/patch-notes', { signal });
-      if (!res.ok) return;
-      const data = (await res.json()) as { notes?: PatchNoteEntry[] };
-      if (Array.isArray(data.notes) && data.notes.length > 0) {
-        setNotes(data.notes);
+      const liveNotes = await fetchPatchNotesClient(signal);
+      if (liveNotes && liveNotes.length > 0) {
+        setNotes(liveNotes);
         setSelectedIdx(0);
-        onNotesLoaded?.(data.notes);
+        onNotesLoaded?.(liveNotes);
       }
     } catch {
       // keep bundled patch notes fallback

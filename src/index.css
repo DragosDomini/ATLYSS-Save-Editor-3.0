@@ -10,7 +10,7 @@
     font-family: 'Quantico', system-ui, -apple-system, sans-serif;
     color: #261a12;
     background-color: #eedcc7;
-    background-image: url('/image/background.jpg');
+    background-image: url('./assets/image/background.jpg');
     background-repeat: repeat-y;
     background-position: center top;
     background-size: 100% auto;

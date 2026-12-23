@@ -1,5 +1,6 @@
 import React from 'react';
 import type { PlayableRace } from '../data/atlyssItems';
+import { assetUrl } from '../lib/assetUrl';
 
 export function normalizeRaceName(raw: unknown): PlayableRace | null {
   if (typeof raw !== 'string') return null;
@@ -13,11 +14,11 @@ export function normalizeRaceName(raw: unknown): PlayableRace | null {
 }
 
 const RACE_ICON_PATHS: Record<PlayableRace, string> = {
-  Poon: '/image/races/poon.png',
-  Kubold: '/image/races/kubold.png',
-  Imp: '/image/races/imp.png',
-  Chang: '/image/races/chang.png',
-  Byrdle: '/image/races/byrdle.png',
+  Poon: assetUrl('image/races/poon.png'),
+  Kubold: assetUrl('image/races/kubold.png'),
+  Imp: assetUrl('image/races/imp.png'),
+  Chang: assetUrl('image/races/chang.png'),
+  Byrdle: assetUrl('image/races/byrdle.png'),
 };
 
 const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg', string> = {

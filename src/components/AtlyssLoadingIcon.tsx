@@ -1,4 +1,5 @@
 import React from 'react';
+import { assetUrl } from '../lib/assetUrl';
 
 interface AtlyssLoadingIconProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
@@ -20,7 +21,7 @@ export function AtlyssLoadingIcon({
 }: AtlyssLoadingIconProps) {
   const icon = (
     <img
-      src="/image/atlyss_loading_icon.png"
+      src={assetUrl('image/atlyss_loading_icon.png')}
       alt={label ?? ''}
       aria-hidden={label ? undefined : true}
       className={`${SIZE_CLASSES[size]} object-contain select-none animate-spin ${className}`}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, Image as ImageIcon } from 'lucide-react';
 import { GUIDE_TRANSLATIONS } from '../data/guideTranslations';
 import type { LanguageCode, TranslationSet } from '../data/translations';
+import { assetUrl } from '../lib/assetUrl';
 
 interface GuideViewProps {
   language: LanguageCode;
@@ -101,7 +102,7 @@ export function GuideView({ language, t, onNotify }: GuideViewProps) {
         ) : (
           <figure className="rounded border border-parchment-300/80 bg-white/85 p-3">
             <img
-              src="/image/item_config.png"
+              src={assetUrl('image/item_config.png')}
               alt={t.dropdownRefLabel}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
