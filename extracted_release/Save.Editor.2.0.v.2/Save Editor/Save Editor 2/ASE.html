@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="icon" type="image/x-icon" href="Images/icon.ico">
+<link rel="stylesheet" href="ASE.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Quantico:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATLYSS Save Editor</title>
+    <style>
+		h1 {
+		width:300px;
+		margin:auto;
+		}
+        body {
+            font-family: Quantico, sans-serif;
+            margin: auto;
+        }
+        .file-list {
+            margin: auto 0;
+        }
+        .editor {
+            margin-top: auto;
+        }
+        .key-value {
+            margin: auto 0;
+            padding-left: 20px;
+        }
+        .key-name {
+            margin-right: auto;
+        }
+        .nested {
+            border-left: 1px solid #ccc;
+            margin-left: auto;
+            padding-left: auto;
+        }
+}   
+    </style>
+</head>
+
+<div>
+<body>
+<div class="container">
+  <img src="Images\Logo.png" style="width:110px;height:110px;" alt="Description">
+  <br>
+  
+</div>
+<br>
+    <h1 style= "text-align:center;" id="title">Save Editor</h1>
+	<div style= "text-align:center;"> 
+	<label id="language-label">Select Language:</label>
+	|</div>
+	<div style= "text-align:center;"> 
+    <select id="language-selector">
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+		<option value="es">Español</option>
+		<option value="de">Deutsch</option>
+		<option value="ru">Русский</option>
+		<option value="fr">Français</option>
+		<option value="it">Italiano</option>
+		<option value="pl">Polski</option>
+		<option value="nl">Nederlands</option>
+		<option value="jp">日本語</option>
+    </select>
+	|</div>
+    <br><br>
+	<div style= "text-align:center;"> 
+    <label id="config-label">Load Configuration File (JSON):</label>
+	</div>
+	<div style= "text-align:center;"> 
+    <input type="file" id="config-input" accept=".json">
+	</div>
+    <br><br>
+	<div style= "text-align:center;"> 
+    <label id="folder-label">Load Folder:</label>
+	</div>
+	<div style= "text-align:center;"> 
+    <input type="file" webkitdirectory directory multiple id="folder-input">
+	</div>
+    <div style= "text-align:center;" class="file-list">
+        <h3 id="file-list-title">Selected Files:</h3>
+        <ul id="file-list"></ul>
+    </div>
+    <div style= "text-align:center;" class="editor">
+        <h3 id="editor-title">Edit File Content:</h3>
+        <select id="file-selector">
+            <option value="">Select a file</option>
+        </select>
+        <div id="editor-content"></div>
+        <button id="save-button" style="margin-top: 20px;">Download Modified File</button>
+    </div>
+
+    <script>
+        const folderInput = document.getElementById("folder-input");
+        const fileList = document.getElementById("file-list");
+        const fileSelector = document.getElementById("file-selector");
+        const editorContent = document.getElementById("editor-content");
+        const saveButton = document.getElementById("save-button");
+        const configInput = document.getElementById("config-input");
+        const languageSelector = document.getElementById("language-selector");
+
+        let fileData = {}; // Store file content
+        let configData = {}; // Store configuration content
+        let currentLanguage = "en"; // Default language
+
+        // Language dictionary
+        const languages = {
+            en: {
+                title: "Save Editor 2.0",
+                languageLabel: "Select Language:",
+                configLabel: "Load Configuration File (JSON):",
+                folderLabel: "Load Folder:",
+                fileListTitle: "Selected Files:",
+                editorTitle: "Edit File Content:",
+                saveButton: "Download Modified File",
+                loadConfigSuccess: "Configuration loaded successfully!",
+                loadConfigError: "Failed to load configuration. Please check the file format!",
+                noFileSelected: "Please select a file first!"
+            },
+            zh: {
+                title: "存檔修改器 2.0",
+                languageLabel: "選擇語言：",
+                configLabel: "載入設定檔案（JSON）：",
+                folderLabel: "載入資料夾：",
+                fileListTitle: "選擇的檔案：",
+                editorTitle: "編輯檔案內容：",
+                saveButton: "下載修改後的檔案",
+                loadConfigSuccess: "設定檔載入成功！",
+                loadConfigError: "設定檔載入失敗，請確認格式是否正確！",
+                noFileSelected: "請先選擇一個檔案！"
+            },
+			es: {
+                title: "Guardar Editor 2.0",
+                languageLabel: "Seleccionar Idioma:",
+                configLabel: "Cargar Archivo De Configuración (JSON):",
+                folderLabel: "Cargar Carpeta:",
+                fileListTitle: "Archivos Seleccionados:",
+                editorTitle: "Editar Contenido Del Archivo:",
+                saveButton: "Descargar Archivo Modificado",
+                loadConfigSuccess: "¡La configuración se cargó correctamente!",
+                loadConfigError: "No se pudo cargar la configuración. ¡Por favor verifique el formato del archivo!",
+                noFileSelected: "Archivo no encontrado, Por Favor ¡seleccione un archivo primero!"
+			},
+			de: {
+                title: "Editor speichern 2.0",
+                languageLabel: "Sprache auswählen:",
+                configLabel: "Konfigurationsdatei (JSON) laden:",
+                folderLabel: "Ordner laden:",
+                fileListTitle: "Ausgewählte Dateien:",
+                editorTitle: "Dateiinhalt bearbeiten:",
+                saveButton: "Geänderte Datei herunterladen",
+                loadConfigSuccess: "Konfiguration erfolgreich geladen!",
+                loadConfigError: "Die Konfiguration konnte nicht geladen werden. Bitte überprüfen Sie das Dateiformat!",
+                noFileSelected: "Bitte wählen Sie zuerst eine Datei aus!"
+			},
+			ru: {
+                title: "Редактор сохранений 2.0",
+                languageLabel: "Выберите язык:",
+                configLabel: "Загрузить файл конфигурации (JSON):",
+                folderLabel: "Загрузить папку:",
+                fileListTitle: "Выбранные файлы:",
+                editorTitle: "Редактировать содержимое файла:",
+                saveButton: "Скачать измененный файл",
+                loadConfigSuccess: "Конфигурация успешно загружена!",
+                loadConfigError: "Не удалось загрузить конфигурацию. Пожалуйста, проверьте формат файла!",
+                noFileSelected: "Пожалуйста, сначала выберите файл!"
+			},
+			fr: {
+                title: "Enregistrer l'éditeur 2.0",
+                languageLabel: "Sélectionnez la langue :",
+                configLabel: "Charger le fichier de configuration (JSON) :",
+                folderLabel: "Charger le dossier :",
+                fileListTitle: "Fichiers sélectionnés :",
+                editorTitle: "Modifier le contenu du fichier :",
+                saveButton: "Télécharger le fichier modifié",
+                loadConfigSuccess: "Configuration chargée avec succès !",
+                loadConfigError: "Échec du chargement de la configuration. Veuillez vérifier le format du fichier !",
+                noFileSelected: "Veuillez d'abord sélectionner un fichier !"
+			},
+			it: {
+                title: "Salva editore 2.0",
+                languageLabel: "Seleziona la lingua:",
+                configLabel: "Carica file di configurazione (JSON):",
+                folderLabel: "Carica cartella:",
+                fileListTitle: "File selezionati:",
+                editorTitle: "Modifica il contenuto del file:",
+                saveButton: "Scarica il file modificato",
+                loadConfigSuccess: "Configurazione caricata con successo!",
+                loadConfigError: "Impossibile caricare la configurazione. Si prega di controllare il formato del file!",
+                noFileSelected: "File non trovato. per favore seleziona prima un file!"
+			},
+			pl: {
+                title: "Zapisz edytor 2.0",
+                languageLabel: "Wybierz język:",
+                configLabel: "Wczytaj plik konfiguracyjny (JSON):",
+                folderLabel: "Wczytaj folder:",
+                fileListTitle: "Wybrane pliki:",
+                editorTitle: "Edytuj zawartość pliku:",
+                saveButton: "Pobierz zmodyfikowany plik",
+                loadConfigSuccess: "Konfiguracja została załadowana pomyślnie!",
+                loadConfigError: "Nie można załadować konfiguracji. Sprawdź format pliku!",
+                noFileSelected: "Nie znaleziono pliku. Najpierw wybierz plik!"
+			},
+			nl: {
+                title: "Redacteur opslaan 2.0",
+                languageLabel: "Taal selecteren:",
+                configLabel: "Configuratiebestand laden (JSON):",
+                folderLabel: "Map laden:",
+                fileListTitle: "Geselecteerde bestanden:",
+                editorTitle: "Bestandsinhoud bewerken:",
+                saveButton: "Gewijzigd bestand downloaden",
+                loadConfigSuccess: "Configuratie succesvol geladen!",
+                loadConfigError: "Kan configuratie niet laden. Controleer het bestandsformaat!",
+                noFileSelected: "Selecteer eerst een bestand!"
+			},
+			jp: {
+				title: "セーブエディター 2.0",
+                languageLabel: "言語を選択してください:",
+                configLabel: "設定ファイル (JSON) をロードします:",
+                folderLabel: "フォルダーをロード:",
+                fileListTitle: "選択したファイル:",
+                editorTitle: "ファイルの内容を編集します:",
+                saveButton: "変更されたファイルをダウンロードする",
+                loadConfigSuccess: "設定が正常にロードされました。",
+                loadConfigError: "構成のロードに失敗しました。ファイル形式を確認してください。",
+                noFileSelected: "最初にファイルを選択してください。"
+			},
+        };
+
+        // Update text content based on selected language
+        function updateLanguage() {
+            document.getElementById("title").textContent = languages[currentLanguage].title;
+            document.getElementById("language-label").textContent = languages[currentLanguage].languageLabel;
+            document.getElementById("config-label").textContent = languages[currentLanguage].configLabel;
+            document.getElementById("folder-label").textContent = languages[currentLanguage].folderLabel;
+            document.getElementById("file-list-title").textContent = languages[currentLanguage].fileListTitle;
+            document.getElementById("editor-title").textContent = languages[currentLanguage].editorTitle;
+            saveButton.textContent = languages[currentLanguage].saveButton;
+        }
+
+        languageSelector.addEventListener("change", (event) => {
+            currentLanguage = event.target.value;
+            updateLanguage();
+        });
+
+        // Load configuration file
+        configInput.addEventListener("change", async (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                const content = await file.text();
+                try {
+                    configData = JSON.parse(content);
+                    alert(languages[currentLanguage].loadConfigSuccess);
+                } catch (e) {
+                    alert(languages[currentLanguage].loadConfigError);
+                }
+            }
+        });
+
+        // Load folder and list files
+        folderInput.addEventListener("change", async (event) => {
+            const files = event.target.files;
+            fileData = {};
+            fileSelector.innerHTML = '<option value="">Select a file</option>';
+
+            for (const file of files) {
+                const content = await file.text();
+                try {
+                    fileData[file.name] = JSON.parse(content);
+                    const option = document.createElement("option");
+                    option.value = file.name;
+                    option.textContent = file.name;
+                    fileSelector.appendChild(option);
+                } catch (e) {
+                    console.warn(`Failed to parse file ${file.name}: ${e.message}`);
+                }
+            }
+        });
+
+        // Recursively create editor for nested data
+        function createEditor(data, parentElement, path = "") {
+            for (const key in data) {
+                const currentPath = path ? `${path}.${key}` : key;
+                const config = configData[key] || {}; // Get config for the current key
+                const div = document.createElement("div");
+                div.classList.add("key-value");
+
+                const label = document.createElement("label");
+                label.textContent = config.displayName || key;
+                div.appendChild(label);
+
+                if (config.options) {
+                    // Dropdown with searchable options
+                    const wrapper = document.createElement("div");
+                    wrapper.style.position = "relative";
+                    wrapper.style.width = "300px"
+
+                    // Create search input inside the dropdown wrapper
+                    const searchInput = document.createElement("input");
+                    searchInput.type = "text";
+                    searchInput.placeholder = "Search...";
+                    searchInput.style.width = "100%";
+                    searchInput.style.marginBottom = "5px";
+                    searchInput.style.padding = "5px";
+
+                    // Create dropdown (select element)
+                    const select = document.createElement("select");
+                    select.dataset.path = currentPath;
+                    select.style.width = "100%";
+                    select.style.marginTop = "5px";
+
+                    // Function to update dropdown options based on search
+                    function updateDropdownOptions(filterText = "") {
+                        select.innerHTML = ""; // Clear existing options
+                        config.options
+                            .filter(option => option.toLowerCase().includes(filterText.toLowerCase()))
+                            .forEach(option => {
+                                const optionElement = document.createElement("option");
+                                optionElement.value = option;
+                                optionElement.textContent = option;
+                                select.appendChild(optionElement);
+                            });
+
+                        // Preserve the currently selected value if it matches the filter
+                        if (data[key] && config.options.includes(data[key])) {
+                            select.value = data[key];
+                        }
+                    }
+
+                    // Initialize dropdown with all options
+                    updateDropdownOptions();
+
+                    // Add event listener for search input
+                    searchInput.addEventListener("input", (event) => {
+                        updateDropdownOptions(event.target.value);
+                    });
+
+                    // Append search input and dropdown to wrapper
+                    wrapper.appendChild(searchInput);
+                    wrapper.appendChild(select);
+
+                    // Append wrapper to the parent element
+                    div.appendChild(wrapper);
+                } else if (typeof data[key] === "object" && data[key] !== null) {
+                    const nestedDiv = document.createElement("div");
+                    nestedDiv.classList.add("nested");
+                    div.appendChild(nestedDiv);
+                    createEditor(data[key], nestedDiv, currentPath);
+                } else {
+                    const input = document.createElement("input");
+                    input.dataset.path = currentPath;
+                    input.value = data[key];
+                    input.type = typeof data[key] === "number" ? "number" : "text";
+                    div.appendChild(input);
+                }
+
+                parentElement.appendChild(div);
+            }
+        }
+
+
+        // Update data from inputs
+        function updateData(data, parentElement) {
+            const inputs = parentElement.querySelectorAll("input[data-path], select[data-path]");
+            inputs.forEach(input => {
+                const path = input.dataset.path.split(".");
+                let target = data;
+
+                for (let i = 0; i < path.length - 1; i++) {
+                    target = target[path[i]];
+                }
+                target[path[path.length - 1]] = input.value;
+            });
+        }
+
+        // Handle file selection
+        fileSelector.addEventListener("change", () => {
+            const selectedFile = fileSelector.value;
+            editorContent.innerHTML = ""; // Clear editor content
+
+            if (selectedFile && fileData[selectedFile]) {
+                createEditor(fileData[selectedFile], editorContent);
+            }
+        });
+
+        // Save modified file
+        saveButton.addEventListener("click", () => {
+            const selectedFile = fileSelector.value;
+
+            if (selectedFile && fileData[selectedFile]) {
+                updateData(fileData[selectedFile], editorContent);
+
+                const blob = new Blob([JSON.stringify(fileData[selectedFile], null, 4)], { type: "application/json" });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = selectedFile;
+                a.click();
+            } else {
+                alert(languages[currentLanguage].noFileSelected);
+            }
+        });
+
+        // Initialize
+        updateLanguage();
+    </script>
+	</div>	
+	</div>
+</body>
+
+</html>

@@ -3,7 +3,67 @@
 @tailwind utilities;
 
 @layer base {
+  html,
   body {
-    @apply bg-slate-950 text-slate-100 antialiased;
+    margin: 0;
+    min-height: 100%;
+    font-family: 'Quantico', system-ui, -apple-system, sans-serif;
+    color: #261a12;
+    background-color: #eedcc7;
+    background-image: url('/image/background.jpg');
+    background-repeat: repeat-y;
+    background-position: center top;
+    background-size: 100% auto;
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  ::selection {
+    background-color: rgba(200, 82, 30, 0.24);
+    color: #261a12;
+  }
+}
+
+/* Fixed ASE.css title shadow (cleaned up slightly for crisp legibility) */
+.ase-title {
+  text-shadow: 0 0 4px rgba(255, 255, 255, 0.95), 0 1px 6px rgba(45, 28, 16, 0.35);
+}
+
+/* Soft light faded-glass parchment sheet matching the paper background */
+.ase-panel {
+  background-color: rgba(253, 247, 239, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(118, 86, 60, 0.28);
+  box-shadow: 0 8px 28px rgba(64, 40, 22, 0.1);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ensure crisp, responsive tiling on tall/narrow screens */
+@media (max-width: 900px) {
+  html,
+  body {
+    background-size: cover;
+    background-position: center top;
+    background-attachment: scroll;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

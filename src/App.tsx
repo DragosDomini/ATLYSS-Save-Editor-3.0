@@ -1,725 +1,713 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  FolderOpen, FileText, Download, Upload, Settings, Globe, 
-  CheckCircle2, AlertTriangle, Shield, Sparkles, User, Coins, 
-  Package, Code, RefreshCw, Copy, Check, Search, HelpCircle, ArrowRight
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  RotateCcw,
+  Trash2,
 } from 'lucide-react';
+import {
+  CONFIG_PRESETS,
+  DEMO_ATLYSS_SAVE,
+  type ConfigPresetId,
+  type EditorConfig,
+} from './data/atlyssItems';
+import {
+  fmt,
+  LANGUAGE_OPTIONS,
+  RTL_LANGUAGES,
+  TRANSLATIONS,
+  type LanguageCode,
+} from './data/translations';
+import { RecursiveEditor } from './components/RecursiveEditor';
+import { ItemBrowser } from './components/ItemBrowser';
+import { GuideView } from './components/GuideView';
 
-interface LoadedFile {
+interface SaveFile {
+  id: string;
   name: string;
   path: string;
-  content: any;
+  data: Record<string, unknown>;
+  originalSnapshot: string;
+}
+
+const STORAGE_LANG_KEY = 'atlyss_save_editor_lang';
+
+function getInitialLanguage(): LanguageCode {
+  try {
+    const saved = localStorage.getItem(STORAGE_LANG_KEY) as LanguageCode | null;
+    if (saved && saved in TRANSLATIONS) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'en';
+}
+
+function stripJsonExtension(filename: string): string {
+  return filename.toLowerCase().endsWith('.json')
+    ? filename.slice(0, -5)
+    : filename;
+}
+
+function ensureJsonExtension(filename: string): string {
+  return filename.toLowerCase().endsWith('.json') ? filename : `${filename}.json`;
 }
 
 export default function App() {
-  const [language, setLanguage] = useState<'en' | 'zh'>('en');
-  const [files, setFiles] = useState<LoadedFile[]>([]);
-  const [activeFileIndex, setActiveFileIndex] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'stats' | 'inventory' | 'json' | 'help'>('stats');
-  const [itemConfig, setItemConfig] = useState<any>({ options: [
-    "", "Leather Cap", "Newfold Halo", "Focus Circlet", "Journeyman Spectacles",
-    "Magistrate Circlet", "Rage Circlet", "Geistlord Crown", "Nethercrypt Halo",
-    "Mithril Halo", "Iron Halo", "Acolyte Hood", "Dire Helm", "Wizard Hat",
-    "Leather Top", "Noble Shirt", "Silken Top", "Vampiric Coat", "Warrior Chest",
-    "Lord Breastplate", "Mithril Chestpiece", "Slimecrust Chest", "Iron Chestpiece",
-    "Leather Britches", "Noble Pants", "Vampiric Leggings", "Lord Greaves",
-    "Health Potion", "Mana Potion", "Greater Healing Elixir", "Stamina Tonic",
-    "Iron Ore", "Mithril Ingot", "Geist Remnant", "Nether Shard"
-  ]});
-  const [itemSearchQuery, setItemSearchQuery] = useState('');
-  const [jsonText, setJsonText] = useState('');
-  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [language, setLanguage] = useState<LanguageCode>(getInitialLanguage);
+  const [configPreset, setConfigPreset] = useState<ConfigPresetId>('combined');
+  const [config, setConfig] = useState<EditorConfig>(CONFIG_PRESETS.combined.config);
+  const [customConfigName, setCustomConfigName] = useState<string>('');
+  const [files, setFiles] = useState<SaveFile[]>([]);
+  const [activeFileId, setActiveFileId] = useState<string>('');
+  const [editorMode, setEditorMode] = useState<'fields' | 'json'>('fields');
+  const [rawText, setRawText] = useState('');
+  const [rawError, setRawError] = useState<string | null>(null);
+  const [stripJsonExt, setStripJsonExt] = useState(true);
+  const [showItems, setShowItems] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
-  };
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const singleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const configInputRef = useRef<HTMLInputElement | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
-  // Translations
-  const t = {
-    en: {
-      title: "ATLYSS Advanced Save Editor",
-      subtitle: "The ultimate save editor for ATLYSS (Steam furry dungeon crawler). Modify character stats, attributes, and inventory.",
-      selectLanguage: "Language:",
-      configLabel: "Config JSON:",
-      loadFolder: "Load Save Folder",
-      loadFile: "Upload File(s)",
-      loadDemo: "Load ATLYSS Demo Save",
-      fileList: "Loaded Files",
-      selectFilePrompt: "Select a profile file from the sidebar to start editing.",
-      downloadFile: "Download Modified File",
-      copyJson: "Copy JSON",
-      statsTab: "Character Stats",
-      inventoryTab: "Inventory & Items",
-      jsonTab: "Raw JSON Editor",
-      helpTab: "Guide & Help",
-      backupWarning: "Remember to back up your save files before replacing them!",
-      steamPathNote: "Default Steam path: ...\\ATLYSS\\ATLYSS_Data\\profileCollections",
-      successLoad: "ATLYSS save file loaded successfully!",
-      successExport: "Modified save file generated successfully!",
-      errorJson: "Invalid JSON format in editor.",
-    },
-    zh: {
-      title: "ATLYSS 進階存檔修改器",
-      subtitle: "專為 Steam 獸人地牢冒險遊戲《ATLYSS》打造的存檔修改器。輕鬆修改角色能力、屬性與背包。",
-      selectLanguage: "語言：",
-      configLabel: "設定檔 JSON：",
-      loadFolder: "載入存檔資料夾",
-      loadFile: "上傳檔案",
-      loadDemo: "載入 ATLYSS 範例存檔",
-      fileList: "已載入檔案",
-      selectFilePrompt: "請從側邊欄選擇一個存檔開始編輯。",
-      downloadFile: "下載修改後的檔案",
-      copyJson: "複製 JSON",
-      statsTab: "角色能力值",
-      inventoryTab: "背包與物品",
-      jsonTab: "原始 JSON 編輯器",
-      helpTab: "使用說明",
-      backupWarning: "替換存檔前請務必備份您的原始存檔！",
-      steamPathNote: "預設 Steam 路徑：...\\ATLYSS\\ATLYSS_Data\\profileCollections",
-      successLoad: "ATLYSS 存檔載入成功！",
-      successExport: "修改後存檔已成功產生！",
-      errorJson: "編輯器中的 JSON 格式無效。",
+  const t = TRANSLATIONS[language];
+
+  // Sync document lang, RTL direction, and persist user preference
+  useEffect(() => {
+    document.documentElement.lang = language === 'jp' ? 'ja' : language;
+    document.documentElement.dir = RTL_LANGUAGES.has(language) ? 'rtl' : 'ltr';
+    try {
+      localStorage.setItem(STORAGE_LANG_KEY, language);
+    } catch {
+      // ignore storage errors
     }
-  }[language];
+  }, [language]);
 
-  // Load demo save
-  const loadDemoSave = () => {
-    const demoData = {
-      characterName: "Valen_Hero",
-      level: 45,
-      gold: 15420,
-      experience: 284500,
-      attributes: {
-        strength: 32,
-        dexterity: 28,
-        intelligence: 15,
-        vitality: 40,
-        spirit: 20
-      },
-      health: 1250,
-      maxHealth: 1250,
-      mana: 450,
-      maxMana: 450,
-      inventory: [
-        { slot: 1, itemName: "Mithril Halo", count: 1, durability: 100 },
-        { slot: 2, itemName: "Slimecrust Chest", count: 1, durability: 95 },
-        { slot: 3, itemName: "Health Potion", count: 15, durability: 100 },
-        { slot: 4, itemName: "Greater Healing Elixir", count: 5, durability: 100 }
-      ]
+  const notify = useCallback((message: string) => {
+    setNotice(message);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     };
-    const newFile: LoadedFile = {
-      name: "demo_profile_slot1.json",
-      path: "demo_profile_slot1.json",
-      content: demoData
-    };
-    setFiles([newFile]);
-    setActiveFileIndex(0);
-    setJsonText(JSON.stringify(demoData, null, 2));
-    showToast(t.successLoad);
+  }, []);
+
+  useEffect(() => {
+    if (folderInputRef.current) {
+      folderInputRef.current.setAttribute('webkitdirectory', '');
+      folderInputRef.current.setAttribute('directory', '');
+    }
+  }, []);
+
+  const activeFile = files.find((f) => f.id === activeFileId) ?? null;
+
+  useEffect(() => {
+    if (activeFile) {
+      setRawText(JSON.stringify(activeFile.data, null, 4));
+      setRawError(null);
+    } else {
+      setRawText('');
+      setRawError(null);
+    }
+  }, [activeFileId]);
+
+  const handlePresetChange = (preset: Exclude<ConfigPresetId, 'custom'>) => {
+    setConfigPreset(preset);
+    setConfig(CONFIG_PRESETS[preset].config);
+    setCustomConfigName('');
+    notify(t.loadConfigSuccess);
   };
 
-  // Handle file upload
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const uploadedFiles = e.target.files;
-    if (!uploadedFiles || uploadedFiles.length === 0) return;
+  const handleConfigUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const parsed = JSON.parse(content);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        setConfig(parsed as EditorConfig);
+        setConfigPreset('custom');
+        setCustomConfigName(file.name);
+        notify(t.loadConfigSuccess);
+      } else {
+        notify(t.loadConfigError);
+      }
+    } catch {
+      notify(t.loadConfigError);
+    }
+  };
 
-    const newFiles: LoadedFile[] = [];
-    let processed = 0;
+  const ingestFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const incoming = Array.from(fileList);
+      if (incoming.length === 0) return;
 
-    Array.from(uploadedFiles).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
+      const parsedFiles: SaveFile[] = [];
+      let skipped = 0;
+
+      for (const file of incoming) {
         try {
-          const content = JSON.parse(event.target?.result as string);
-          newFiles.push({
-            name: file.name,
-            path: (file as any).webkitRelativePath || file.name,
-            content
-          });
-        } catch (err) {
-          console.error("Failed to parse JSON", err);
-        }
-        processed++;
-        if (processed === uploadedFiles.length) {
-          setFiles(prev => [...prev, ...newFiles]);
-          if (activeFileIndex === null && newFiles.length > 0) {
-            setActiveFileIndex(0);
-            setJsonText(JSON.stringify(newFiles[0].content, null, 2));
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const relPath =
+              (file as File & { webkitRelativePath?: string }).webkitRelativePath ||
+              file.name;
+            parsedFiles.push({
+              id: `${relPath}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              name: file.name,
+              path: relPath,
+              data: parsed as Record<string, unknown>,
+              originalSnapshot: JSON.stringify(parsed, null, 4),
+            });
+          } else {
+            skipped += 1;
           }
-          showToast(t.successLoad);
+        } catch {
+          skipped += 1;
         }
-      };
-      reader.readAsText(file);
+      }
+
+      if (parsedFiles.length > 0) {
+        setFiles((prev) => [...prev, ...parsedFiles]);
+        setActiveFileId(parsedFiles[0].id);
+        setEditorMode('fields');
+        notify(
+          skipped > 0
+            ? fmt(t.loadedFilesSkippedNotice, { count: parsedFiles.length, skipped })
+            : fmt(t.loadedFilesNotice, { count: parsedFiles.length })
+        );
+      } else if (skipped > 0) {
+        notify(t.noValidFilesNotice);
+      }
+    },
+    [notify, t.loadedFilesNotice, t.loadedFilesSkippedNotice, t.noValidFilesNotice]
+  );
+
+  const handleLoadDemo = () => {
+    const clone = JSON.parse(JSON.stringify(DEMO_ATLYSS_SAVE)) as Record<
+      string,
+      unknown
+    >;
+    const id = `demo-${Date.now()}`;
+    const demo: SaveFile = {
+      id,
+      name: 'atl_characterProfile_0',
+      path: 'profileCollections/atl_characterProfile_0',
+      data: clone,
+      originalSnapshot: JSON.stringify(clone, null, 4),
+    };
+    setFiles((prev) => [demo, ...prev.filter((f) => !f.id.startsWith('demo-'))]);
+    setActiveFileId(id);
+    setEditorMode('fields');
+    notify(t.demoLoadedNotice);
+  };
+
+  const updateActiveData = (nextData: Record<string, unknown>) => {
+    if (!activeFileId) return;
+    setFiles((prev) =>
+      prev.map((f) => (f.id === activeFileId ? { ...f, data: nextData } : f))
+    );
+    setRawText(JSON.stringify(nextData, null, 4));
+    setRawError(null);
+  };
+
+  const handleRawJsonChange = (text: string) => {
+    setRawText(text);
+    if (!activeFileId) return;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        setRawError(null);
+        setFiles((prev) =>
+          prev.map((f) =>
+            f.id === activeFileId
+              ? { ...f, data: parsed as Record<string, unknown> }
+              : f
+          )
+        );
+      } else {
+        setRawError(t.jsonRootObjectError);
+      }
+    } catch (err) {
+      setRawError(err instanceof Error ? err.message : t.jsonErrorPrefix);
+    }
+  };
+
+  const handleRevert = () => {
+    if (!activeFile) return;
+    updateActiveData(JSON.parse(activeFile.originalSnapshot) as Record<string, unknown>);
+    notify(t.revertedNotice);
+  };
+
+  const handleRemoveFile = (id: string) => {
+    setFiles((prev) => {
+      const next = prev.filter((f) => f.id !== id);
+      if (activeFileId === id) {
+        setActiveFileId(next.length > 0 ? next[0].id : '');
+      }
+      return next;
     });
   };
 
-  // Handle config upload
-  const handleConfigUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const data = JSON.parse(event.target?.result as string);
-        if (data._itemName) {
-          setItemConfig(data._itemName);
-        } else if (data.options) {
-          setItemConfig(data);
-        } else {
-          setItemConfig({ options: Object.values(data).flat() });
-        }
-        showToast("Item configuration loaded successfully!");
-      } catch (err) {
-        showToast("Failed to load config JSON format.");
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  // Sync active file changes to json text
-  useEffect(() => {
-    if (activeFileIndex !== null && files[activeFileIndex]) {
-      setJsonText(JSON.stringify(files[activeFileIndex].content, null, 2));
-      setJsonError(null);
-    }
-  }, [activeFileIndex, files]);
-
-  // Handle JSON Text change
-  const handleJsonChange = (val: string) => {
-    setJsonText(val);
+  const handleCopyJson = async () => {
+    if (!activeFile) return;
     try {
-      const parsed = JSON.parse(val);
-      setJsonError(null);
-      if (activeFileIndex !== null && files[activeFileIndex]) {
-        const updated = [...files];
-        updated[activeFileIndex].content = parsed;
-        setFiles(updated);
-      }
-    } catch (err: any) {
-      setJsonError(err.message);
+      await navigator.clipboard.writeText(JSON.stringify(activeFile.data, null, 4));
+      setCopied(true);
+      notify(t.copied);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      notify(t.copyFailed);
     }
   };
 
-  // Update specific field in structured view
-  const updateField = (path: string[], value: any) => {
-    if (activeFileIndex === null || !files[activeFileIndex]) return;
-    const updatedFiles = [...files];
-    const content = JSON.parse(JSON.stringify(updatedFiles[activeFileIndex].content));
-
-    let curr = content;
-    for (let i = 0; i < path.length - 1; i++) {
-      if (!curr[path[i]]) curr[path[i]] = {};
-      curr = curr[path[i]];
+  const handleDownload = () => {
+    if (!activeFile) {
+      notify(t.noFileSelected);
+      return;
     }
-    curr[path[path.length - 1]] = value;
-
-    updatedFiles[activeFileIndex].content = content;
-    setFiles(updatedFiles);
-    setJsonText(JSON.stringify(content, null, 2));
+    if (editorMode === 'json' && rawError) {
+      notify(t.fixJsonBeforeDownload);
+      return;
+    }
+    const blob = new Blob([JSON.stringify(activeFile.data, null, 4)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = stripJsonExt
+      ? stripJsonExtension(activeFile.name)
+      : ensureJsonExtension(activeFile.name);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify(fmt(t.downloadedNotice, { name: a.download }));
   };
 
-  // Download active file
-  const downloadActiveFile = () => {
-    if (activeFileIndex === null || !files[activeFileIndex]) return;
-    const activeFile = files[activeFileIndex];
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(activeFile.content, null, 2));
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", activeFile.name);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-    showToast(t.successExport);
-  };
-
-  const activeContent = activeFileIndex !== null && files[activeFileIndex] ? files[activeFileIndex].content : null;
-  const itemOptions = itemConfig.options || itemConfig._itemName?.options || [];
+  const isDirty = activeFile
+    ? JSON.stringify(activeFile.data, null, 4) !== activeFile.originalSnapshot
+    : false;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* Toast Notification */}
-      {toast && (
-        <div className="fixed top-5 right-5 z-50 bg-purple-600 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center space-x-2 animate-bounce">
-          <CheckCircle2 className="w-5 h-5" />
-          <span className="font-medium text-sm">{toast}</span>
-        </div>
-      )}
+    <div
+      className="min-h-screen w-full px-4 sm:px-6 py-8 sm:py-10 flex flex-col items-center"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        if (e.dataTransfer.files?.length) void ingestFiles(e.dataTransfer.files);
+      }}
+    >
+      {/* Hidden native inputs matching ASE.html */}
+      <input
+        ref={configInputRef}
+        id="config-input"
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={handleConfigUpload}
+      />
+      <input
+        ref={folderInputRef}
+        id="folder-input"
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) void ingestFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={singleFileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) void ingestFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
 
-      {/* Header */}
-      <header className="bg-slate-900 border-b border-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-purple-500/30">
-            <Shield className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold bg-gradient-to-r from-white via-slate-200 to-purple-300 bg-clip-text text-transparent">
-              {t.title}
-            </h1>
-            <p className="text-xs text-slate-400">{t.subtitle}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center space-x-4">
-          {/* Language Selector */}
-          <div className="flex items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700">
-            <Globe className="w-4 h-4 text-purple-400" />
-            <span className="text-xs text-slate-300 font-medium">{t.selectLanguage}</span>
-            <select 
-              value={language} 
-              onChange={(e) => setLanguage(e.target.value as 'en' | 'zh')}
-              className="bg-slate-900 text-xs text-slate-200 rounded px-2 py-1 border border-slate-700 focus:outline-none focus:border-purple-500"
-            >
-              <option value="en">English</option>
-              <option value="zh">繁體中文</option>
-            </select>
-          </div>
-
-          {/* Config Loader */}
-          <label className="flex items-center space-x-2 bg-slate-800/80 hover:bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer transition text-xs font-medium text-slate-300">
-            <Settings className="w-4 h-4 text-indigo-400" />
-            <span>{t.configLabel}</span>
-            <input type="file" accept=".json" onChange={handleConfigUpload} className="hidden" />
-          </label>
-        </div>
+      {/* Centered Logo & Title — faithful to ASE.html, big & crisp */}
+      <header className="w-full max-w-4xl flex flex-col items-center text-center mb-6">
+        <img
+          src="/image/logo.png"
+          alt="ATLYSS"
+          referrerPolicy="no-referrer"
+          className="w-[240px] sm:w-[320px] h-auto object-contain select-none mb-2"
+        />
+        <h1
+          id="title"
+          className="ase-title text-2xl sm:text-3xl font-bold tracking-wide text-parchment-900"
+        >
+          {t.title}
+        </h1>
       </header>
 
-      {/* Backup Warning Banner */}
-      <div className="bg-amber-500/10 border-b border-amber-500/20 px-6 py-2.5 flex items-center justify-between text-xs text-amber-300">
-        <div className="flex items-center space-x-2">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-400" />
-          <span className="font-medium">{t.backupWarning}</span>
-        </div>
-        <span className="text-slate-400 hidden md:inline">{t.steamPathNote}</span>
-      </div>
+      {/* Main Centered GUI — exact ASE.html vertical order inside a clean faded-glass parchment sheet */}
+      <main
+        className={`ase-panel w-full max-w-4xl rounded-lg p-6 sm:p-8 space-y-6 transition-colors ${
+          isDragging ? 'ring-2 ring-ember-500' : ''
+        }`}
+      >
+        {/* 1. Select Language */}
+        <section className="flex flex-col items-center text-center gap-1.5">
+          <label
+            id="language-label"
+            htmlFor="language-selector"
+            className="text-sm font-bold text-parchment-900"
+          >
+            {t.languageLabel}
+          </label>
+          <select
+            id="language-selector"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value as LanguageCode)}
+            className="w-60 rounded border border-parchment-400 bg-white/95 px-3 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
+          >
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.name}
+              </option>
+            ))}
+          </select>
+        </section>
 
-      {/* Main Workspace */}
-      <div className="flex-1 flex flex-col md:flex-row">
-        {/* Sidebar */}
-        <aside className="w-full md:w-80 bg-slate-900/60 border-r border-slate-800 p-4 flex flex-col space-y-4">
-          <div className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-              <span>{t.fileList}</span>
-              <span className="bg-slate-800 px-2 py-0.5 rounded-full text-[10px] text-purple-400">{files.length}</span>
-            </h2>
-
-            {/* Load Buttons */}
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col items-center justify-center p-3 bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 rounded-xl cursor-pointer transition text-center group">
-                <Upload className="w-5 h-5 text-purple-400 mb-1 group-hover:scale-110 transition" />
-                <span className="text-xs font-medium text-purple-200">{t.loadFile}</span>
-                <input type="file" multiple accept=".json" onChange={handleFileUpload} className="hidden" />
-              </label>
-
-              <button 
-                onClick={loadDemoSave}
-                className="flex flex-col items-center justify-center p-3 bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 rounded-xl cursor-pointer transition text-center group"
-              >
-                <Sparkles className="w-5 h-5 text-indigo-400 mb-1 group-hover:scale-110 transition" />
-                <span className="text-xs font-medium text-indigo-200">{t.loadDemo}</span>
-              </button>
-            </div>
+        {/* 2. Load Configuration File (JSON) */}
+        <section className="flex flex-col items-center text-center gap-2 pt-4 border-t border-parchment-300/70">
+          <label
+            id="config-label"
+            htmlFor="config-preset"
+            className="text-sm font-bold text-parchment-900"
+          >
+            {t.configLabel}
+          </label>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <select
+              id="config-preset"
+              value={configPreset}
+              onChange={(e) => {
+                const v = e.target.value as ConfigPresetId;
+                if (v === 'custom') {
+                  configInputRef.current?.click();
+                } else {
+                  handlePresetChange(v);
+                }
+              }}
+              className="rounded border border-parchment-400 bg-white/95 px-3 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
+            >
+              <option value="combined">
+                {fmt(t.presetCombined, { count: CONFIG_PRESETS.combined.count })}
+              </option>
+              <option value="72025.a3">
+                {fmt(t.preset72025, { count: CONFIG_PRESETS['72025.a3'].count })}
+              </option>
+              <option value="legacy">
+                {fmt(t.presetLegacy, { count: CONFIG_PRESETS.legacy.count })}
+              </option>
+              {configPreset === 'custom' && customConfigName && (
+                <option value="custom">
+                  {fmt(t.customConfigPrefix, { name: customConfigName })}
+                </option>
+              )}
+            </select>
+            <button
+              type="button"
+              onClick={() => configInputRef.current?.click()}
+              className="rounded border border-parchment-400 bg-white/85 hover:bg-white px-3 py-1.5 text-xs font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              {t.chooseJson}
+            </button>
           </div>
+        </section>
 
-          {/* File list items */}
-          <div className="flex-1 overflow-y-auto space-y-1 max-h-[400px] md:max-h-none">
-            {files.length === 0 ? (
-              <div className="text-center py-10 text-slate-500 text-xs">
-                <FolderOpen className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                No save files loaded yet.<br/>Upload or load demo to begin.
-              </div>
-            ) : (
-              files.map((file, idx) => (
+        {/* 3. Load Folder */}
+        <section className="flex flex-col items-center text-center gap-2 pt-4 border-t border-parchment-300/70">
+          <label
+            id="folder-label"
+            htmlFor="folder-input"
+            className="text-sm font-bold text-parchment-900"
+          >
+            {t.folderLabel}
+          </label>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => folderInputRef.current?.click()}
+              className="rounded bg-ember-500 hover:bg-ember-600 px-4 py-2 text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              {t.folderButton}
+            </button>
+            <button
+              type="button"
+              onClick={() => singleFileInputRef.current?.click()}
+              className="rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-sm font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              {t.loadSingleFile}
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadDemo}
+              className="rounded border border-parchment-300 bg-parchment-100/80 hover:bg-parchment-200 px-3.5 py-2 text-sm font-bold text-parchment-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              {t.loadDemo}
+            </button>
+          </div>
+          <p className="text-xs text-parchment-700">{t.dropHint}</p>
+        </section>
+
+        {/* 4. Selected Files */}
+        <section className="file-list flex flex-col items-center text-center gap-2 pt-4 border-t border-parchment-300/70">
+          <h3 id="file-list-title" className="text-sm font-bold text-parchment-900">
+            {t.fileListTitle}{' '}
+            <span className="font-normal text-parchment-600 tabular-nums">
+              ({files.length})
+            </span>
+          </h3>
+          {files.length === 0 ? (
+            <p className="text-xs text-parchment-600">—</p>
+          ) : (
+            <ul
+              id="file-list"
+              className="w-full max-w-lg divide-y divide-parchment-300/60 border border-parchment-300/80 rounded bg-white/75 overflow-hidden"
+            >
+              {files.map((file) => {
+                const selected = file.id === activeFileId;
+                const dirty =
+                  JSON.stringify(file.data, null, 4) !== file.originalSnapshot;
+                return (
+                  <li
+                    key={file.id}
+                    className={`flex items-center justify-between px-3 py-1.5 text-start text-xs ${
+                      selected ? 'bg-parchment-200/80 font-bold' : 'hover:bg-parchment-100/70'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveFileId(file.id)}
+                      className="flex-1 min-w-0 truncate text-parchment-900 text-start"
+                    >
+                      {file.name}
+                      {dirty && <span className="ms-1.5 text-ember-600">*</span>}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFile(file.id)}
+                      aria-label={`${t.removeLabel} ${file.name}`}
+                      className="p-1 text-parchment-500 hover:text-red-700"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* 5. Edit File Content */}
+        <section className="editor flex flex-col items-center gap-4 pt-4 border-t border-parchment-300/70">
+          <h3 id="editor-title" className="text-sm font-bold text-parchment-900">
+            {t.editorTitle}
+          </h3>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 w-full">
+            <select
+              id="file-selector"
+              value={activeFileId}
+              onChange={(e) => setActiveFileId(e.target.value)}
+              className="min-w-[240px] max-w-full rounded border border-parchment-400 bg-white/95 px-3 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
+            >
+              <option value="">{t.selectFileOption}</option>
+              {files.map((file) => (
+                <option key={file.id} value={file.id}>
+                  {file.name}
+                </option>
+              ))}
+            </select>
+
+            {activeFile && (
+              <div className="inline-flex items-center gap-1 p-0.5 rounded border border-parchment-300 bg-parchment-100/80">
                 <button
-                  key={idx}
-                  onClick={() => setActiveFileIndex(idx)}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl text-xs flex items-center space-x-2 transition ${
-                    activeFileIndex === idx 
-                      ? 'bg-purple-600 text-white font-semibold shadow-lg shadow-purple-600/20' 
-                      : 'bg-slate-800/40 hover:bg-slate-800 text-slate-300'
+                  type="button"
+                  onClick={() => setEditorMode('fields')}
+                  className={`px-3 py-1 rounded text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    editorMode === 'fields'
+                      ? 'bg-white text-parchment-900 shadow-sm'
+                      : 'text-parchment-700 hover:text-parchment-900'
                   }`}
                 >
-                  <FileText className="w-4 h-4 flex-shrink-0" />
-                  <span className="truncate flex-1">{file.name}</span>
+                  {t.fieldsTab}
                 </button>
-              ))
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('json')}
+                  className={`px-3 py-1 rounded text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    editorMode === 'json'
+                      ? 'bg-white text-parchment-900 shadow-sm'
+                      : 'text-parchment-700 hover:text-parchment-900'
+                  }`}
+                >
+                  {t.rawJsonTab}
+                </button>
+              </div>
             )}
           </div>
-        </aside>
 
-        {/* Content Area */}
-        <main className="flex-1 p-6 flex flex-col bg-slate-950">
-          {activeFileIndex === null || !activeContent ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-12">
-              <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-600 mb-4">
-                <FileText className="w-8 h-8" />
-              </div>
-              <h3 className="text-lg font-medium text-slate-300 mb-1">No Save Selected</h3>
-              <p className="text-sm text-slate-500 max-w-sm mb-6">{t.selectFilePrompt}</p>
-              <button 
-                onClick={loadDemoSave}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-medium transition shadow-lg shadow-purple-600/30 flex items-center space-x-2"
-              >
-                <span>Load Demo Save to Test</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col space-y-6">
-              {/* File Header Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900/80 border border-slate-800 p-4 rounded-2xl">
-                <div className="flex items-center space-x-3">
-                  <div className="p-2.5 bg-purple-500/10 border border-purple-500/20 rounded-xl text-purple-400">
-                    <FileText className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-200">{files[activeFileIndex].name}</h2>
-                    <p className="text-xs text-slate-400">{files[activeFileIndex].path}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center space-x-3">
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(jsonText);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 2000);
-                      showToast("JSON copied to clipboard!");
-                    }}
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-medium text-slate-200 flex items-center space-x-1.5 transition"
-                  >
-                    {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-slate-400" />}
-                    <span>{t.copyJson}</span>
-                  </button>
-
-                  <button
-                    onClick={downloadActiveFile}
-                    className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-purple-600/20 flex items-center space-x-2 transition"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>{t.downloadFile}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Tabs */}
-              <div className="flex border-b border-slate-800 space-x-6 text-sm">
-                <button
-                  onClick={() => setActiveTab('stats')}
-                  className={`pb-3 font-medium border-b-2 transition flex items-center space-x-2 ${
-                    activeTab === 'stats' 
-                      ? 'border-purple-500 text-purple-400' 
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <User className="w-4 h-4" />
-                  <span>{t.statsTab}</span>
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('inventory')}
-                  className={`pb-3 font-medium border-b-2 transition flex items-center space-x-2 ${
-                    activeTab === 'inventory' 
-                      ? 'border-purple-500 text-purple-400' 
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Package className="w-4 h-4" />
-                  <span>{t.inventoryTab}</span>
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('json')}
-                  className={`pb-3 font-medium border-b-2 transition flex items-center space-x-2 ${
-                    activeTab === 'json' 
-                      ? 'border-purple-500 text-purple-400' 
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Code className="w-4 h-4" />
-                  <span>{t.jsonTab}</span>
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('help')}
-                  className={`pb-3 font-medium border-b-2 transition flex items-center space-x-2 ${
-                    activeTab === 'help' 
-                      ? 'border-purple-500 text-purple-400' 
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <HelpCircle className="w-4 h-4" />
-                  <span>{t.helpTab}</span>
-                </button>
-              </div>
-
-              {/* Tab Content: Stats */}
-              {activeTab === 'stats' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {/* Basic Stats Card */}
-                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-purple-400 flex items-center space-x-2">
-                      <User className="w-4 h-4" />
-                      <span>Character Profile</span>
-                    </h3>
-                    
-                    <div className="space-y-3">
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Character Name</label>
-                        <input 
-                          type="text" 
-                          value={activeContent.characterName || activeContent.name || "Hero"}
-                          onChange={(e) => updateField(['characterName'], e.target.value)}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-xs text-slate-400 block mb-1">Level</label>
-                          <input 
-                            type="number" 
-                            value={activeContent.level ?? 1}
-                            onChange={(e) => updateField(['level'], Number(e.target.value))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-xs text-slate-400 block mb-1">Gold</label>
-                          <input 
-                            type="number" 
-                            value={activeContent.gold ?? 0}
-                            onChange={(e) => updateField(['gold'], Number(e.target.value))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Experience (EXP)</label>
-                        <input 
-                          type="number" 
-                          value={activeContent.experience ?? 0}
-                          onChange={(e) => updateField(['experience'], Number(e.target.value))}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Vitals Card */}
-                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-400 flex items-center space-x-2">
-                      <Sparkles className="w-4 h-4" />
-                      <span>Vitals & Status</span>
-                    </h3>
-
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-xs text-slate-400 block mb-1">Health</label>
-                          <input 
-                            type="number" 
-                            value={activeContent.health ?? 100}
-                            onChange={(e) => updateField(['health'], Number(e.target.value))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-xs text-slate-400 block mb-1">Max Health</label>
-                          <input 
-                            type="number" 
-                            value={activeContent.maxHealth ?? 100}
-                            onChange={(e) => updateField(['maxHealth'], Number(e.target.value))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-xs text-slate-400 block mb-1">Mana</label>
-                          <input 
-                            type="number" 
-                            value={activeContent.mana ?? 100}
-                            onChange={(e) => updateField(['mana'], Number(e.target.value))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-xs text-slate-400 block mb-1">Max Mana</label>
-                          <input 
-                            type="number" 
-                            value={activeContent.maxMana ?? 100}
-                            onChange={(e) => updateField(['maxMana'], Number(e.target.value))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Attributes Card */}
-                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-400 flex items-center space-x-2">
-                      <Shield className="w-4 h-4" />
-                      <span>Attributes</span>
-                    </h3>
-
-                    <div className="space-y-2">
-                      {['strength', 'dexterity', 'intelligence', 'vitality', 'spirit'].map((attr) => (
-                        <div key={attr} className="flex items-center justify-between">
-                          <span className="text-xs text-slate-300 capitalize">{attr}</span>
-                          <input 
-                            type="number" 
-                            value={activeContent.attributes?.[attr] ?? 10}
-                            onChange={(e) => {
-                              const attrs = activeContent.attributes || {};
-                              attrs[attr] = Number(e.target.value);
-                              updateField(['attributes'], attrs);
-                            }}
-                            className="w-20 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200 text-center focus:outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab Content: Inventory */}
-              {activeTab === 'inventory' && (
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4 flex-1 flex flex-col">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center space-x-2">
-                      <Package className="w-5 h-5 text-purple-400" />
-                      <h3 className="text-sm font-bold text-slate-200">Inventory Items</h3>
-                    </div>
-
-                    <div className="relative">
-                      <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                      <input 
-                        type="text" 
-                        placeholder="Search items..."
-                        value={itemSearchQuery}
-                        onChange={(e) => setItemSearchQuery(e.target.value)}
-                        className="bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500 w-64"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto space-y-2 max-h-[500px]">
-                    {(!activeContent.inventory || activeContent.inventory.length === 0) ? (
-                      <div className="text-center py-12 text-slate-500 text-xs">
-                        No inventory items found in this save file.
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {activeContent.inventory.map((item: any, idx: number) => {
-                          if (itemSearchQuery && !item.itemName?.toLowerCase().includes(itemSearchQuery.toLowerCase())) {
-                            return null;
-                          }
-                          return (
-                            <div key={idx} className="bg-slate-950 border border-slate-800/80 p-3 rounded-xl flex items-center justify-between gap-3">
-                              <div className="space-y-1 flex-1">
-                                <span className="text-[10px] text-slate-500 block">Slot #{item.slot || idx + 1}</span>
-                                <select
-                                  value={item.itemName || ""}
-                                  onChange={(e) => {
-                                    const inv = [...activeContent.inventory];
-                                    inv[idx].itemName = e.target.value;
-                                    updateField(['inventory'], inv);
-                                  }}
-                                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-                                >
-                                  {itemOptions.map((opt: string, i: number) => (
-                                    <option key={i} value={opt}>{opt || "(Empty)"}</option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="w-20">
-                                <label className="text-[10px] text-slate-500 block mb-1">Count</label>
-                                <input 
-                                  type="number" 
-                                  value={item.count ?? 1}
-                                  onChange={(e) => {
-                                    const inv = [...activeContent.inventory];
-                                    inv[idx].count = Number(e.target.value);
-                                    updateField(['inventory'], inv);
-                                  }}
-                                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 text-center focus:outline-none focus:border-purple-500"
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Tab Content: JSON Editor */}
-              {activeTab === 'json' && (
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl flex-1 flex flex-col space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-200 flex items-center space-x-2">
-                      <Code className="w-4 h-4 text-purple-400" />
-                      <span>Raw JSON Editor</span>
-                    </h3>
-                    {jsonError && (
-                      <span className="text-xs text-rose-400 font-medium">Error: {jsonError}</span>
-                    )}
-                  </div>
-
-                  <textarea 
-                    value={jsonText}
-                    onChange={(e) => handleJsonChange(e.target.value)}
-                    className="w-full flex-1 bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-200 focus:outline-none focus:border-purple-500 min-h-[450px] resize-none"
+          {activeFile && (
+            <div
+              id="editor-content"
+              className="w-full text-start border border-parchment-300/80 rounded bg-white/70 p-4 sm:p-5 max-h-[540px] overflow-y-auto"
+            >
+              {editorMode === 'fields' ? (
+                <RecursiveEditor
+                  data={activeFile.data}
+                  config={config}
+                  t={t}
+                  onChange={updateActiveData}
+                />
+              ) : (
+                <div className="space-y-2">
+                  {rawError && (
+                    <p className="text-xs font-bold text-red-700">
+                      {t.jsonErrorPrefix} {rawError}
+                    </p>
+                  )}
+                  <textarea
+                    dir="ltr"
+                    value={rawText}
+                    onChange={(e) => handleRawJsonChange(e.target.value)}
                     spellCheck={false}
+                    className="w-full min-h-[380px] rounded border border-parchment-300 bg-white/95 p-3 font-mono text-xs leading-relaxed text-parchment-900 focus:outline-none focus:border-ember-500"
                   />
-                </div>
-              )}
-
-              {/* Tab Content: Help */}
-              {activeTab === 'help' && (
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-6 text-sm text-slate-300">
-                  <h3 className="text-base font-bold text-white flex items-center space-x-2">
-                    <HelpCircle className="w-5 h-5 text-purple-400" />
-                    <span>How to Use ATLYSS Advanced Save Editor</span>
-                  </h3>
-
-                  <ol className="list-decimal list-inside space-y-3 text-xs text-slate-300 leading-relaxed">
-                    <li><strong className="text-white">Back up your save files!</strong> Always create a backup copy of your original save folder before making any changes.</li>
-                    <li>Locate your ATLYSS save folder in Steam: <code className="bg-slate-950 px-2 py-1 rounded text-purple-300 font-mono">...\\ATLYSS\\ATLYSS_Data\\profileCollections</code></li>
-                    <li>Click <strong className="text-white">Load Save Folder</strong> or upload individual JSON save files.</li>
-                    <li>Select the file you wish to modify from the left sidebar.</li>
-                    <li>Edit stats, attributes, or inventory items visually, or switch to the <strong className="text-white">Raw JSON Editor</strong> tab for advanced edits.</li>
-                    <li>Click <strong className="text-white">Download Modified File</strong>, remove the <code className="bg-slate-950 px-2 py-1 rounded text-purple-300 font-mono">.json</code> extension if required by the game, and replace your original save file.</li>
-                    <li>Launch ATLYSS and enjoy your modified adventure!</li>
-                  </ol>
-
-                  <div className="border-t border-slate-800 pt-4 space-y-3">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-purple-400">Configuration Guide & Reference</h4>
-                    <p className="text-xs text-slate-400">You can load custom item configuration files (such as <code className="text-purple-300 font-mono">item_config.json</code>) to expand or update item search options:</p>
-                    <div className="bg-slate-950 border border-slate-800 p-3 rounded-xl overflow-hidden">
-                      <img 
-                        src="/image/item_config.png" 
-                        alt="ATLYSS Item Config Guide" 
-                        className="w-full max-h-80 object-contain rounded-lg border border-slate-800 bg-slate-900"
-                      />
-                      <p className="text-[10px] text-slate-500 text-center mt-2">Reference image from ATLYSS save editor repository showing item configuration layout.</p>
-                    </div>
-                  </div>
                 </div>
               )}
             </div>
           )}
-        </main>
-      </div>
+
+          {/* 6. Download Modified File */}
+          <div className="flex flex-col items-center gap-3 pt-2">
+            <label className="inline-flex items-center gap-2 text-xs text-parchment-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={stripJsonExt}
+                onChange={(e) => setStripJsonExt(e.target.checked)}
+                className="rounded border-parchment-400 text-ember-500 focus:ring-ember-500"
+              />
+              <span>{t.stripJsonLabel}</span>
+            </label>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {activeFile && isDirty && (
+                <button
+                  type="button"
+                  onClick={handleRevert}
+                  className="inline-flex items-center gap-1.5 rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-xs font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t.resetButton}</span>
+                </button>
+              )}
+              {activeFile && (
+                <button
+                  type="button"
+                  onClick={handleCopyJson}
+                  className="inline-flex items-center gap-1.5 rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-xs font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {copied ? (
+                    <Check className="w-3.5 h-3.5 text-green-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copied ? t.copied : t.copyJson}</span>
+                </button>
+              )}
+              <button
+                id="save-button"
+                type="button"
+                onClick={handleDownload}
+                className="inline-flex items-center gap-2 rounded bg-ember-500 hover:bg-ember-600 px-5 py-2.5 text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                <span>{t.saveButton}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Quiet collapsible extras: Item Catalog & Guide */}
+        <section className="pt-4 border-t border-parchment-300/70 space-y-3">
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setShowItems((v) => !v)}
+              className="inline-flex items-center gap-1 text-parchment-800 hover:text-ember-600 transition-colors"
+            >
+              {showItems ? (
+                <ChevronDown className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+              )}
+              <span>{t.itemListToggle}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowGuide((v) => !v)}
+              className="inline-flex items-center gap-1 text-parchment-800 hover:text-ember-600 transition-colors"
+            >
+              {showGuide ? (
+                <ChevronDown className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+              )}
+              <span>{t.guideToggle}</span>
+            </button>
+          </div>
+
+          {showItems && (
+            <div className="pt-4 border-t border-parchment-300/50">
+              <ItemBrowser t={t} onNotify={notify} />
+            </div>
+          )}
+
+          {showGuide && (
+            <div className="pt-4 border-t border-parchment-300/50">
+              <GuideView t={t} onNotify={notify} />
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Notice toast */}
+      {notice && (
+        <div
+          role="status"
+          className="fixed bottom-5 end-5 z-50 rounded bg-parchment-900 text-parchment-50 px-4 py-2 text-xs font-bold shadow-lg"
+        >
+          {notice}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,12 @@
+body {
+			background-image: url("Images/background.jpg");
+			
+		h1 {
+ text-shadow: 0 0 3px white, 0 0 5px black;
+}
+.container {  
+  flex-direction: column;
+  height: 50px; /* change the height of the container */
+  display: flex;
+  align-items: center; /* Centers content horizontally */
+}
