@@ -32,6 +32,7 @@ function getInitialMuted(): boolean {
 export function BackgroundMusicControl() {
   const [volume, setVolume] = useState<number>(getInitialVolume);
   const [muted, setMuted] = useState<boolean>(getInitialMuted);
+  const [awaitingGesture, setAwaitingGesture] = useState<boolean>(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const controlsRef = useRef<HTMLDivElement | null>(null);
   const mutedRef = useRef(muted);
@@ -64,8 +65,18 @@ export function BackgroundMusicControl() {
 
     let unlocked = false;
 
+    const removeGestureListeners = () => {
+      window.removeEventListener('click', handleFirstGesture, true);
+      window.removeEventListener('touchend', handleFirstGesture, true);
+      window.removeEventListener('pointerup', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+
     const tryPlay = () => {
-      if (mutedRef.current || volumeRef.current === 0) return;
+      if (mutedRef.current || volumeRef.current === 0) {
+        setAwaitingGesture(false);
+        return;
+      }
       if (audio.readyState === 0 && audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
         audio.load();
       }
@@ -74,10 +85,12 @@ export function BackgroundMusicControl() {
         playPromise
           .then(() => {
             unlocked = true;
+            setAwaitingGesture(false);
             removeGestureListeners();
           })
           .catch(() => {
             // Browser autoplay policy waiting for first valid user activation
+            setAwaitingGesture(true);
           });
       }
     };
@@ -96,20 +109,21 @@ export function BackgroundMusicControl() {
       tryPlay();
     };
 
-    const removeGestureListeners = () => {
-      window.removeEventListener('pointerdown', handleFirstGesture);
-      window.removeEventListener('click', handleFirstGesture);
-      window.removeEventListener('touchend', handleFirstGesture);
-      window.removeEventListener('keydown', handleFirstGesture);
+    const handlePlay = () => {
+      unlocked = true;
+      setAwaitingGesture(false);
+      removeGestureListeners();
     };
 
+    audio.addEventListener('play', handlePlay);
+    window.addEventListener('click', handleFirstGesture, true);
+    window.addEventListener('touchend', handleFirstGesture, true);
+    window.addEventListener('pointerup', handleFirstGesture, true);
+    window.addEventListener('keydown', handleFirstGesture, true);
     tryPlay();
-    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
-    window.addEventListener('click', handleFirstGesture, { passive: true });
-    window.addEventListener('touchend', handleFirstGesture, { passive: true });
-    window.addEventListener('keydown', handleFirstGesture, { passive: true });
 
     return () => {
+      audio.removeEventListener('play', handlePlay);
       removeGestureListeners();
       audio.pause();
     };
@@ -120,9 +134,11 @@ export function BackgroundMusicControl() {
     if (!audio) return;
     audio.volume = volume;
     audio.muted = muted || volume === 0;
-    if (!muted && volume > 0 && audio.paused) {
+    if (muted || volume === 0) {
+      setAwaitingGesture(false);
+    } else if (audio.paused) {
       void audio.play().catch(() => {
-        // will start on user interaction
+        setAwaitingGesture(true);
       });
     }
   }, [volume, muted]);
@@ -145,7 +161,7 @@ export function BackgroundMusicControl() {
         });
       }
     } else if (audio && audio.paused) {
-      // Autoplay was blocked until now; first click starts playback instead of muting
+      // Autoplay was blocked until now; single click starts playback cleanly
       audio.muted = false;
       audio.volume = volume;
       void audio.play().catch(() => {
@@ -157,6 +173,11 @@ export function BackgroundMusicControl() {
   };
 
   const VolumeIcon = effectiveMuted ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+  const buttonTitle = effectiveMuted
+    ? 'Unmute music'
+    : awaitingGesture
+      ? 'Click anywhere to start music'
+      : 'Mute music';
 
   return (
     <div
@@ -172,12 +193,18 @@ export function BackgroundMusicControl() {
       <button
         type="button"
         onClick={handleToggleMute}
-        aria-label={effectiveMuted ? 'Unmute music' : 'Mute music'}
+        aria-label={buttonTitle}
         aria-pressed={effectiveMuted}
-        title={effectiveMuted ? 'Unmute music' : 'Mute music'}
-        className="ase-btn inline-flex items-center justify-center w-7 h-7 rounded border border-parchment-400/70 bg-white/85 hover:bg-white text-parchment-900 cursor-pointer"
+        title={buttonTitle}
+        className="ase-btn relative inline-flex items-center justify-center w-7 h-7 rounded border border-parchment-400/70 bg-white/85 hover:bg-white text-parchment-900 cursor-pointer"
       >
         <VolumeIcon className="w-4 h-4" />
+        {!effectiveMuted && awaitingGesture && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-ember-500 animate-pulse"
+          />
+        )}
       </button>
 
       <input

@@ -49,11 +49,32 @@ jobs:
           (cd dist && zip -r ../release-artifacts/atlyss-save-editor-static-pwa.zip .)
           zip -r release-artifacts/atlyss-save-editor-server-build.zip dist server.ts package.json README.md README_TCH.md LICENSE
 
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlyss-save-editor-release-builds
+          path: release-artifacts/*.zip
+
+      - name: Check or create release tag
+        id: tag_check
+        run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+          elif git tag -f "$TAG" && git push origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Tag creation for $TAG is blocked by repository rules. Creating a draft release with all packaged archives attached."
+          fi
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
-          name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
+          tag_name: ${{ steps.tag_check.outputs.tag }}
+          name: ${{ steps.tag_check.outputs.tag }}
+          draft: ${{ steps.tag_check.outputs.tag_exists != 'true' }}
           generate_release_notes: true
           files: |
             release-artifacts/atlyss-save-editor-offline-portable.zip
