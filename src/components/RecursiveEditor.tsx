@@ -4,6 +4,7 @@ import type { EditorConfig, FieldConfig } from '../data/atlyssItems';
 import { fmt, type TranslationSet } from '../data/translations';
 import { ItemIcon } from './ItemIcon';
 import { RaceIcon } from './RaceIcon';
+import { SmoothSelect } from './SmoothSelect';
 
 interface RecursiveEditorProps {
   data: Record<string, unknown>;
@@ -17,6 +18,7 @@ function formatFieldLabel(key: string): string {
 }
 
 interface SearchableOptionProps {
+  fieldKey: string;
   value: string;
   config: FieldConfig;
   searchPlaceholder: string;
@@ -25,6 +27,7 @@ interface SearchableOptionProps {
 }
 
 function SearchableOptionSelect({
+  fieldKey,
   value,
   config,
   searchPlaceholder,
@@ -36,6 +39,7 @@ function SearchableOptionSelect({
   const allowsEmpty = useMemo(() => options.includes(''), [options]);
   const nonEmptyOptions = useMemo(() => options.filter((opt) => opt !== ''), [options]);
   const isCompact = nonEmptyOptions.length <= 20;
+  const isRaceField = fieldKey === '_raceTag';
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -49,20 +53,28 @@ function SearchableOptionSelect({
     return list;
   }, [nonEmptyOptions, filter, value, isCompact]);
 
+  const selectOptions = useMemo(() => {
+    const items = filtered.map((opt) => ({
+      value: opt,
+      label: opt,
+      icon: isRaceField ? <RaceIcon race={opt} size="xs" /> : undefined,
+    }));
+    if (allowsEmpty || !value) {
+      return [{ value: '', label: emptyOption }, ...items];
+    }
+    return items;
+  }, [filtered, allowsEmpty, value, emptyOption, isRaceField]);
+
   if (isCompact) {
     return (
-      <select
+      <SmoothSelect
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full sm:w-44 rounded border border-parchment-300 bg-white/95 px-2.5 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500 focus:ring-1 focus:ring-ember-500/30"
-      >
-        {(allowsEmpty || !value) && <option value="">{emptyOption}</option>}
-        {filtered.map((opt) => (
-          <option key={opt} value={opt}>
-            {opt}
-          </option>
-        ))}
-      </select>
+        options={selectOptions}
+        onChange={onChange}
+        placeholder={emptyOption}
+        align="right"
+        className="w-full sm:w-44"
+      />
     );
   }
 
@@ -75,18 +87,14 @@ function SearchableOptionSelect({
         placeholder={searchPlaceholder}
         className="w-full sm:w-36 rounded border border-parchment-300 bg-parchment-50/90 px-2.5 py-1.5 text-sm text-parchment-900 placeholder:text-parchment-500 focus:outline-none focus:border-ember-500 focus:ring-1 focus:ring-ember-500/30"
       />
-      <select
+      <SmoothSelect
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full sm:flex-1 rounded border border-parchment-300 bg-white/95 px-2.5 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500 focus:ring-1 focus:ring-ember-500/30"
-      >
-        {(allowsEmpty || !value) && <option value="">{emptyOption}</option>}
-        {filtered.map((opt) => (
-          <option key={opt} value={opt}>
-            {opt}
-          </option>
-        ))}
-      </select>
+        options={selectOptions}
+        onChange={onChange}
+        placeholder={emptyOption}
+        align="right"
+        className="w-full sm:flex-1"
+      />
     </div>
   );
 }
@@ -137,10 +145,11 @@ function NodeEditor({
         <div className="min-w-0">
           <span className="text-sm font-medium text-parchment-800" title={label}>{displayLabel}</span>
         </div>
-        <select
+        <SmoothSelect
           value={currentKey}
-          onChange={(e) => {
-            const raw = e.target.value;
+          align="right"
+          placeholder={t.emptyOption}
+          onChange={(raw) => {
             if (isNumeric) {
               const num = Number(raw);
               onUpdate(Number.isNaN(num) ? 0 : num);
@@ -148,15 +157,15 @@ function NodeEditor({
               onUpdate(raw);
             }
           }}
-          className="w-full sm:w-44 rounded border border-parchment-300 bg-white/95 px-2.5 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500 focus:ring-1 focus:ring-ember-500/30"
-        >
-          {currentKey === '' && <option value="">{t.emptyOption}</option>}
-          {opts.map((opt) => (
-            <option key={String(opt.value)} value={String(opt.value)}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(currentKey === '' ? [{ value: '', label: t.emptyOption }] : []),
+            ...opts.map((opt) => ({
+              value: String(opt.value),
+              label: opt.label,
+            })),
+          ]}
+          className="w-full sm:w-44"
+        />
       </div>
     );
   }
@@ -172,16 +181,14 @@ function NodeEditor({
           {showRaceIcon && <RaceIcon race={strValue} size="sm" />}
           <span className="text-sm font-medium text-parchment-800 truncate" title={label}>{displayLabel}</span>
         </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          {showRaceIcon && <RaceIcon race={strValue} size="sm" />}
-          <SearchableOptionSelect
-            value={strValue}
-            config={fieldConfig}
-            searchPlaceholder={t.searchPlaceholder}
-            emptyOption={t.emptyOption}
-            onChange={onUpdate}
-          />
-        </div>
+        <SearchableOptionSelect
+          fieldKey={fieldKey}
+          value={strValue}
+          config={fieldConfig}
+          searchPlaceholder={t.searchPlaceholder}
+          emptyOption={t.emptyOption}
+          onChange={onUpdate}
+        />
       </div>
     );
   }

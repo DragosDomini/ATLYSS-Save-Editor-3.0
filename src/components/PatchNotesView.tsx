@@ -7,6 +7,7 @@ import {
 } from '../data/patchNotes';
 import type { LanguageCode } from '../data/translations';
 import { AtlyssLoadingIcon } from './AtlyssLoadingIcon';
+import { SmoothSelect } from './SmoothSelect';
 
 interface PatchNotesViewProps {
   language: LanguageCode;
@@ -70,17 +71,17 @@ export function PatchNotesView({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <label className="flex flex-col sm:flex-row sm:items-center gap-1.5 text-xs font-bold text-parchment-800">
             <span>{labels.versionLabel}</span>
-            <select
+            <SmoothSelect
+              ariaLabel={labels.versionLabel}
               value={String(selectedIdx)}
-              onChange={(e) => setSelectedIdx(Number(e.target.value) || 0)}
-              className="max-w-[260px] rounded border border-parchment-300 bg-white/95 px-2.5 py-1.5 text-sm font-normal text-parchment-900 focus:outline-none focus:border-ember-500"
-            >
-              {notes.map((note, idx) => (
-                <option key={`${note.version}-${note.date}-${idx}`} value={String(idx)}>
-                  {note.version} ({note.date})
-                </option>
-              ))}
-            </select>
+              align="right"
+              onChange={(val) => setSelectedIdx(Number(val) || 0)}
+              options={notes.map((note, idx) => ({
+                value: String(idx),
+                label: `${note.version} (${note.date})`,
+              }))}
+              className="w-[240px]"
+            />
           </label>
           <button
             type="button"

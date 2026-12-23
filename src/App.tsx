@@ -33,6 +33,7 @@ import { GuideView } from './components/GuideView';
 import { PatchNotesView } from './components/PatchNotesView';
 import { OpPresetDropdown } from './components/OpPresetDropdown';
 import { normalizeRaceName, RaceIcon } from './components/RaceIcon';
+import { SmoothSelect } from './components/SmoothSelect';
 import { AtlyssLoadingIcon } from './components/AtlyssLoadingIcon';
 import {
   ATLYSS_PATCH_NOTES,
@@ -507,18 +508,18 @@ export default function App() {
           >
             {t.languageLabel}
           </label>
-          <select
+          <SmoothSelect
             id="language-selector"
+            ariaLabel={t.languageLabel}
             value={language}
-            onChange={(e) => setLanguage(e.target.value as LanguageCode)}
-            className="w-60 rounded border border-parchment-400 bg-white/95 px-3 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
-          >
-            {LANGUAGE_OPTIONS.map((opt) => (
-              <option key={opt.code} value={opt.code}>
-                {opt.name}
-              </option>
-            ))}
-          </select>
+            align="center"
+            onChange={(val) => setLanguage(val as LanguageCode)}
+            options={LANGUAGE_OPTIONS.map((opt) => ({
+              value: opt.code,
+              label: opt.name,
+            }))}
+            className="w-60"
+          />
         </section>
 
         {/* 2. Load Configuration File (JSON) */}
@@ -531,34 +532,43 @@ export default function App() {
             {t.configLabel}
           </label>
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <select
+            <SmoothSelect
               id="config-preset"
+              ariaLabel={t.configLabel}
               value={configPreset}
-              onChange={(e) => {
-                const v = e.target.value as ConfigPresetId;
+              align="center"
+              onChange={(val) => {
+                const v = val as ConfigPresetId;
                 if (v === 'custom') {
                   configInputRef.current?.click();
                 } else {
                   handlePresetChange(v);
                 }
               }}
-              className="rounded border border-parchment-400 bg-white/95 px-3 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
-            >
-              <option value="combined">
-                {fmt(t.presetCombined, { count: combinedLiveOptions.length })}
-              </option>
-              <option value="current">
-                {fmt(t.presetCurrent, { count: CONFIG_PRESETS.current.count })}
-              </option>
-              <option value="legacy">
-                {fmt(t.presetLegacy, { count: CONFIG_PRESETS.legacy.count })}
-              </option>
-              {configPreset === 'custom' && customConfigName && (
-                <option value="custom">
-                  {fmt(t.customConfigPrefix, { name: customConfigName })}
-                </option>
-              )}
-            </select>
+              options={[
+                {
+                  value: 'combined',
+                  label: fmt(t.presetCombined, { count: combinedLiveOptions.length }),
+                },
+                {
+                  value: 'current',
+                  label: fmt(t.presetCurrent, { count: CONFIG_PRESETS.current.count }),
+                },
+                {
+                  value: 'legacy',
+                  label: fmt(t.presetLegacy, { count: CONFIG_PRESETS.legacy.count }),
+                },
+                ...(configPreset === 'custom' && customConfigName
+                  ? [
+                      {
+                        value: 'custom',
+                        label: fmt(t.customConfigPrefix, { name: customConfigName }),
+                      },
+                    ]
+                  : []),
+              ]}
+              className="min-w-[230px]"
+            />
             <button
               type="button"
               onClick={() => configInputRef.current?.click()}
@@ -679,19 +689,26 @@ export default function App() {
           </h3>
 
           <div className="flex flex-wrap items-center justify-center gap-3 w-full">
-            <select
+            <SmoothSelect
               id="file-selector"
+              ariaLabel={t.editorTitle}
               value={activeFileId}
-              onChange={(e) => setActiveFileId(e.target.value)}
-              className="min-w-[240px] max-w-full rounded border border-parchment-400 bg-white/95 px-3 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
-            >
-              <option value="">{t.selectFileOption}</option>
-              {files.map((file) => (
-                <option key={file.id} value={file.id}>
-                  {file.name}
-                </option>
-              ))}
-            </select>
+              align="center"
+              placeholder={t.selectFileOption}
+              onChange={setActiveFileId}
+              options={[
+                { value: '', label: t.selectFileOption },
+                ...files.map((file) => {
+                  const race = normalizeRaceName(file.data._raceTag);
+                  return {
+                    value: file.id,
+                    label: file.name,
+                    icon: race ? <RaceIcon race={race} size="xs" /> : undefined,
+                  };
+                }),
+              ]}
+              className="min-w-[240px] max-w-full"
+            />
 
             {activeFile && (
               <div className="inline-flex items-center gap-1 p-0.5 rounded border border-parchment-300 bg-parchment-100/80">

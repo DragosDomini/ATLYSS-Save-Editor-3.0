@@ -16,6 +16,7 @@ import { UPDATE_FILTER_LABELS } from '../data/updateLabels';
 import { fmt, type LanguageCode, type TranslationSet } from '../data/translations';
 import { ItemIcon } from './ItemIcon';
 import { AtlyssLoadingIcon } from './AtlyssLoadingIcon';
+import { SmoothSelect } from './SmoothSelect';
 
 interface ItemBrowserProps {
   language: LanguageCode;
@@ -205,41 +206,37 @@ export function ItemBrowser({
             />
           </div>
 
-          <select
-            aria-label={ul.colUpdate}
+          <SmoothSelect
+            ariaLabel={ul.colUpdate}
             value={updateFilter}
-            onChange={(e) => setUpdateFilter(e.target.value as 'ALL' | ItemUpdateVersion)}
-            className="px-2.5 py-1.5 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
-          >
-            <option value="ALL">{ul.allUpdates}</option>
-            {availableUpdates.map((ver) => (
-              <option key={ver} value={ver}>
-                {ver}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setUpdateFilter(val as 'ALL' | ItemUpdateVersion)}
+            options={[
+              { value: 'ALL', label: ul.allUpdates },
+              ...availableUpdates.map((ver) => ({ value: ver, label: ver })),
+            ]}
+            className="min-w-[130px]"
+          />
 
-          <select
-            aria-label={t.colCategory}
+          <SmoothSelect
+            ariaLabel={t.colCategory}
             value={category}
-            onChange={(e) => setCategory(e.target.value as 'ALL' | ItemCategoryKey)}
-            className="px-2.5 py-1.5 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
-          >
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat === 'ALL' ? t.allCategories : (t.categories[cat] ?? cat)}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setCategory(val as 'ALL' | ItemCategoryKey)}
+            options={categories.map((cat) => ({
+              value: cat,
+              label: cat === 'ALL' ? t.allCategories : (t.categories[cat] ?? cat),
+            }))}
+            className="min-w-[140px]"
+          />
 
-          <select
+          <SmoothSelect
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'name' | 'level')}
-            className="px-2.5 py-1.5 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
-          >
-            <option value="name">{t.sortName}</option>
-            <option value="level">{t.sortLevel}</option>
-          </select>
+            onChange={(val) => setSortBy(val as 'name' | 'level')}
+            options={[
+              { value: 'name', label: t.sortName },
+              { value: 'level', label: t.sortLevel },
+            ]}
+            className="min-w-[125px]"
+          />
 
           {onRefreshLive && (
             <button
