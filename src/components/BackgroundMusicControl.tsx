@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume1, Volume2, VolumeX } from 'lucide-react';
-import characterSelectAudio from '../assets/audio/Character_Select.ogg.ogx';
+import characterSelectOgg from '../assets/audio/Character_Select.ogg';
+import characterSelectMp3 from '../assets/audio/Character_Select.mp3';
 
 const STORAGE_VOLUME_KEY = 'atlyss_bgm_volume';
 const STORAGE_MUTED_KEY = 'atlyss_bgm_muted';
@@ -32,6 +33,7 @@ export function BackgroundMusicControl() {
   const [volume, setVolume] = useState<number>(getInitialVolume);
   const [muted, setMuted] = useState<boolean>(getInitialMuted);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
   const mutedRef = useRef(muted);
   const volumeRef = useRef(volume);
 
@@ -64,6 +66,9 @@ export function BackgroundMusicControl() {
 
     const tryPlay = () => {
       if (mutedRef.current || volumeRef.current === 0) return;
+      if (audio.readyState === 0 && audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+        audio.load();
+      }
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
@@ -72,14 +77,20 @@ export function BackgroundMusicControl() {
             removeGestureListeners();
           })
           .catch(() => {
-            // Browser autoplay policy waiting for first user interaction
+            // Browser autoplay policy waiting for first valid user activation
           });
       }
     };
 
-    const handleFirstGesture = () => {
+    const handleFirstGesture = (event: Event) => {
       if (unlocked) {
         removeGestureListeners();
+        return;
+      }
+      if (
+        event.target instanceof Node &&
+        controlsRef.current?.contains(event.target)
+      ) {
         return;
       }
       tryPlay();
@@ -87,11 +98,15 @@ export function BackgroundMusicControl() {
 
     const removeGestureListeners = () => {
       window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('click', handleFirstGesture);
+      window.removeEventListener('touchend', handleFirstGesture);
       window.removeEventListener('keydown', handleFirstGesture);
     };
 
     tryPlay();
     window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('click', handleFirstGesture, { passive: true });
+    window.addEventListener('touchend', handleFirstGesture, { passive: true });
     window.addEventListener('keydown', handleFirstGesture, { passive: true });
 
     return () => {
@@ -115,19 +130,27 @@ export function BackgroundMusicControl() {
   const effectiveMuted = muted || volume === 0;
 
   const handleToggleMute = () => {
+    const audio = audioRef.current;
     if (effectiveMuted) {
+      const nextVolume = volume === 0 ? 0.35 : volume;
       if (volume === 0) {
-        setVolume(0.35);
+        setVolume(nextVolume);
       }
       setMuted(false);
-      const audio = audioRef.current;
       if (audio) {
         audio.muted = false;
-        audio.volume = volume === 0 ? 0.35 : volume;
+        audio.volume = nextVolume;
         void audio.play().catch(() => {
           // ignore play rejection
         });
       }
+    } else if (audio && audio.paused) {
+      // Autoplay was blocked until now; first click starts playback instead of muting
+      audio.muted = false;
+      audio.volume = volume;
+      void audio.play().catch(() => {
+        // ignore play rejection
+      });
     } else {
       setMuted(true);
     }
@@ -137,11 +160,13 @@ export function BackgroundMusicControl() {
 
   return (
     <div
+      ref={controlsRef}
       className="ase-enter-fade absolute top-3.5 end-3.5 z-40 ase-panel rounded-md px-2.5 py-1.5 flex items-center gap-2"
       aria-label="Background music controls"
     >
       <audio ref={audioRef} loop preload="auto" className="hidden">
-        <source src={characterSelectAudio} type="audio/ogg" />
+        <source src={characterSelectOgg} type="audio/ogg" />
+        <source src={characterSelectMp3} type="audio/mpeg" />
       </audio>
 
       <button
@@ -164,8 +189,16 @@ export function BackgroundMusicControl() {
         onChange={(e) => {
           const next = Number(e.target.value);
           setVolume(next);
-          if (next > 0 && muted) {
-            setMuted(false);
+          if (next > 0) {
+            if (muted) setMuted(false);
+            const audio = audioRef.current;
+            if (audio && audio.paused) {
+              audio.muted = false;
+              audio.volume = next;
+              void audio.play().catch(() => {
+                // ignore play rejection
+              });
+            }
           }
         }}
         aria-label="Music volume"
