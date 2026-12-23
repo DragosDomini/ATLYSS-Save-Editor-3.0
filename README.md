@@ -71,7 +71,7 @@ Save files never leave your browser—all reading and editing happens locally.
 
 ## Credits
 
-Originally made by **[JingShing] (https://github.com/JingShing/ATLYSS-Save-Editor)**  
+Originally made by **[JingShing](https://github.com/JingShing/ATLYSS-Save-Editor)**  
 Updated by **CyndyrAeternum/DragosDomini** · © 2026
 
 Released under the [BSD 3-Clause License](LICENSE).
