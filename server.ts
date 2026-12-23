@@ -588,6 +588,10 @@ if (isProduction) {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.ogx')) {
           res.setHeader('Content-Type', 'audio/ogg');
+        } else if (filePath.endsWith('.webmanifest')) {
+          res.setHeader('Content-Type', 'application/manifest+json');
+        } else if (filePath.endsWith('sw.js')) {
+          res.setHeader('Cache-Control', 'no-cache');
         }
       },
     })

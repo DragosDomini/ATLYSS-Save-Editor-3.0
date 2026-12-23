@@ -36,6 +36,8 @@ import { normalizeRaceName, RaceIcon } from './components/RaceIcon';
 import { SmoothSelect } from './components/SmoothSelect';
 import { AtlyssLoadingIcon } from './components/AtlyssLoadingIcon';
 import { BackgroundMusicControl } from './components/BackgroundMusicControl';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   ATLYSS_PATCH_NOTES,
   PATCH_NOTES_LABELS,
@@ -506,6 +508,7 @@ export default function App() {
         }}
       />
 
+      <PWAInstallButton />
       <BackgroundMusicControl />
 
       {/* Centered Combined Logo — faithful to ASE.html, transparent on parchment */}
@@ -979,6 +982,8 @@ export default function App() {
         Originally created by <span className="font-bold">JingShing</span> · Updated by{' '}
         <span className="font-bold">CyndyrAeternum/DragosDomini</span> · © 2026 · Save Editor v3.0 · ATLYSS {latestGameVersion}
       </footer>
+
+      <OfflineIndicator />
 
       {/* Notice toast */}
       {notice && (
