@@ -35,6 +35,7 @@ import { OpPresetDropdown } from './components/OpPresetDropdown';
 import { normalizeRaceName, RaceIcon } from './components/RaceIcon';
 import { SmoothSelect } from './components/SmoothSelect';
 import { AtlyssLoadingIcon } from './components/AtlyssLoadingIcon';
+import { BackgroundMusicControl } from './components/BackgroundMusicControl';
 import {
   ATLYSS_PATCH_NOTES,
   PATCH_NOTES_LABELS,
@@ -92,11 +93,14 @@ export default function App() {
   const [liveItemsLoading, setLiveItemsLoading] = useState(false);
   const [patchNotes, setPatchNotes] = useState<PatchNoteEntry[]>(ATLYSS_PATCH_NOTES);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
+  const [opPresetsUnlocked, setOpPresetsUnlocked] = useState(false);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const singleFileInputRef = useRef<HTMLInputElement | null>(null);
   const configInputRef = useRef<HTMLInputElement | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const logoStreakRef = useRef(0);
+  const lastLogoClickRef = useRef(0);
 
   const t = TRANSLATIONS[language];
 
@@ -433,9 +437,31 @@ export default function App() {
     ? JSON.stringify(activeFile.data, null, 4) !== activeFile.originalSnapshot
     : false;
 
+  const handleLogoClick = () => {
+    if (opPresetsUnlocked) return;
+    const now = Date.now();
+    const isRapid = now - lastLogoClickRef.current <= 800;
+    lastLogoClickRef.current = now;
+    const nextStreak = isRapid ? logoStreakRef.current + 1 : 1;
+    logoStreakRef.current = nextStreak;
+
+    if (nextStreak === 2) {
+      notify('something powerful beckons..');
+    } else if (nextStreak === 3) {
+      notify('the emblem hums with faint energy..');
+    } else if (nextStreak === 4) {
+      notify('ancient power stirs closer..');
+    } else if (nextStreak === 5) {
+      notify('just one more strike..');
+    } else if (nextStreak >= 6) {
+      setOpPresetsUnlocked(true);
+      notify('OP Presets unlocked!');
+    }
+  };
+
   return (
     <div
-      className="min-h-screen w-full px-4 sm:px-6 py-8 sm:py-10 flex flex-col items-center"
+      className="relative min-h-screen w-full px-4 sm:px-6 py-8 sm:py-10 flex flex-col items-center"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -480,14 +506,23 @@ export default function App() {
         }}
       />
 
+      <BackgroundMusicControl />
+
       {/* Centered Combined Logo — faithful to ASE.html, transparent on parchment */}
-      <header className="w-full max-w-4xl flex flex-col items-center text-center mb-6">
-        <img
-          src="/image/atlyss_save_editor_logo.png"
-          alt={`ATLYSS ${t.title}`}
-          referrerPolicy="no-referrer"
-          className="ase-float-logo w-[300px] sm:w-[420px] h-auto object-contain select-none"
-        />
+      <header className="w-full max-w-4xl flex flex-col items-center text-center mb-6 pt-6 sm:pt-2">
+        <button
+          type="button"
+          onClick={handleLogoClick}
+          aria-label={`ATLYSS ${t.title}`}
+          className="inline-flex items-center justify-center bg-transparent border-0 p-0 focus:outline-none active:scale-95 transition-transform duration-150 cursor-pointer"
+        >
+          <img
+            src="/image/atlyss_save_editor_logo.png"
+            alt={`ATLYSS ${t.title}`}
+            referrerPolicy="no-referrer"
+            className="ase-float-logo w-[300px] sm:w-[420px] h-auto object-contain select-none"
+          />
+        </button>
         <h1 id="title" className="sr-only">
           ATLYSS {t.title}
         </h1>
@@ -610,7 +645,11 @@ export default function App() {
             >
               {t.loadDemo}
             </button>
-            <OpPresetDropdown onSelect={handleLoadOverpoweredDemo} />
+            {opPresetsUnlocked && (
+              <div className="ase-reveal inline-block">
+                <OpPresetDropdown onSelect={handleLoadOverpoweredDemo} />
+              </div>
+            )}
           </div>
           <p className="text-xs text-parchment-700">{t.dropHint}</p>
           {isReadingFiles && (

@@ -574,9 +574,24 @@ app.get('/api/item-icon', async (req: Request, res: Response) => {
   res.send(entry.buffer);
 });
 
+app.use((req: Request, res: Response, next) => {
+  if (req.path.endsWith('.ogx')) {
+    res.type('audio/ogg');
+  }
+  next();
+});
+
 if (isProduction) {
   const distDir = path.join(__dirname, 'dist');
-  app.use(express.static(distDir));
+  app.use(
+    express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.ogx')) {
+          res.setHeader('Content-Type', 'audio/ogg');
+        }
+      },
+    })
+  );
   app.get('/{*splat}', (_req: Request, res: Response) => {
     res.sendFile(path.join(distDir, 'index.html'));
   });
