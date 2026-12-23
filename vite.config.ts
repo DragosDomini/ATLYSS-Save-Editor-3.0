@@ -29,7 +29,8 @@ export default defineConfig({
         'image/races/byrdle.png',
         'data/level_item.txt',
         'data/level_item_legacy.txt',
-        'config/item_config.json',
+        'config/item_config_72025_a3.json',
+        'config/item_config_legacy.json',
       ],
       manifest: {
         id: manifestRoot,

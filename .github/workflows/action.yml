@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -16,8 +16,11 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-and-deploy:
     runs-on: ubuntu-latest
+    outputs:
+      pages_mode: ${{ steps.pages.outcome == 'success' && steps.upload_artifact.outcome == 'success' && 'actions' || 'branch' }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,31 +31,44 @@ jobs:
           node-version: '22'
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
       - name: Type check
         run: npm run lint
 
-      - name: Setup Pages
+      - name: Check GitHub Pages configuration
         id: pages
+        continue-on-error: true
         uses: actions/configure-pages@v5
 
-      - name: Build for GitHub Pages
+      - name: Build website
         env:
-          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_BASE_PATH: ${{ steps.pages.outcome == 'success' && format('{0}/', steps.pages.outputs.base_path) || './' }}
         run: npm run build
 
       - name: Upload Pages artifact
+        id: upload_artifact
+        if: steps.pages.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
-  deploy:
+      - name: Deploy dist to gh-pages branch
+        if: steps.pages.outcome != 'success' || steps.upload_artifact.outcome != 'success'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          force_orphan: true
+
+  deploy-pages-artifact:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: build-and-deploy
+    if: needs.build-and-deploy.outputs.pages_mode == 'actions'
     steps:
       - name: Deploy to GitHub Pages
         id: deployment

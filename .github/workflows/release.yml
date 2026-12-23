@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
       - name: Type check
         run: npm run lint
@@ -38,7 +38,14 @@ jobs:
 
       - name: Package usable release archives
         run: |
-          mkdir -p release-artifacts
+          mkdir -p release-artifacts/portable
+          cp -r dist release-artifacts/portable/dist
+          cp scripts/offline-server.mjs release-artifacts/portable/offline-server.mjs
+          cp scripts/start-offline.bat release-artifacts/portable/start-offline.bat
+          cp scripts/start-offline.sh release-artifacts/portable/start-offline.sh
+          chmod +x release-artifacts/portable/start-offline.sh
+          cp README.md README_TCH.md LICENSE release-artifacts/portable/
+          (cd release-artifacts/portable && zip -r ../atlyss-save-editor-offline-portable.zip .)
           (cd dist && zip -r ../release-artifacts/atlyss-save-editor-static-pwa.zip .)
           zip -r release-artifacts/atlyss-save-editor-server-build.zip dist server.ts package.json README.md README_TCH.md LICENSE
 
@@ -49,5 +56,6 @@ jobs:
           name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
           generate_release_notes: true
           files: |
+            release-artifacts/atlyss-save-editor-offline-portable.zip
             release-artifacts/atlyss-save-editor-static-pwa.zip
             release-artifacts/atlyss-save-editor-server-build.zip
