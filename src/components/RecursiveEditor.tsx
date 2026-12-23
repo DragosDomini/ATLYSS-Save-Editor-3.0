@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 import type { EditorConfig, FieldConfig } from '../data/atlyssItems';
 import { fmt, type TranslationSet } from '../data/translations';
+import { ItemIcon } from './ItemIcon';
+import { RaceIcon } from './RaceIcon';
 
 interface RecursiveEditorProps {
   data: Record<string, unknown>;
@@ -160,18 +162,26 @@ function NodeEditor({
   }
 
   if (fieldConfig?.options && (typeof value === 'string' || value === null || value === undefined)) {
+    const strValue = typeof value === 'string' ? value : '';
+    const showItemIcon = fieldKey === '_itemName' && strValue.trim().length > 0;
+    const showRaceIcon = fieldKey === '_raceTag' && strValue.trim().length > 0;
     return (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2.5 border-b border-parchment-300/60">
-        <div className="min-w-0">
-          <span className="text-sm font-medium text-parchment-800" title={label}>{displayLabel}</span>
+        <div className="min-w-0 flex items-center gap-2">
+          {showItemIcon && <ItemIcon name={strValue} size="sm" />}
+          {showRaceIcon && <RaceIcon race={strValue} size="sm" />}
+          <span className="text-sm font-medium text-parchment-800 truncate" title={label}>{displayLabel}</span>
         </div>
-        <SearchableOptionSelect
-          value={typeof value === 'string' ? value : ''}
-          config={fieldConfig}
-          searchPlaceholder={t.searchPlaceholder}
-          emptyOption={t.emptyOption}
-          onChange={onUpdate}
-        />
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          {showRaceIcon && <RaceIcon race={strValue} size="sm" />}
+          <SearchableOptionSelect
+            value={strValue}
+            config={fieldConfig}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyOption={t.emptyOption}
+            onChange={onUpdate}
+          />
+        </div>
       </div>
     );
   }
@@ -285,11 +295,11 @@ function NodeEditor({
             onClick={() => setCollapsed(!collapsed)}
             className="flex items-center gap-1.5 text-sm font-bold text-parchment-900 hover:text-ember-600 transition-colors"
           >
-            {collapsed ? (
-              <ChevronRight className="w-4 h-4 text-parchment-500 rtl:rotate-180" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-parchment-500" />
-            )}
+            <ChevronRight
+              className={`w-4 h-4 text-parchment-500 transition-transform duration-200 ${
+                collapsed ? 'rtl:rotate-180' : 'rotate-90'
+              }`}
+            />
             <span title={label}>{displayLabel}</span>
             <span className="text-xs font-normal text-parchment-500 tabular-nums ms-1">
               ({value.length})
@@ -298,7 +308,7 @@ function NodeEditor({
           <button
             type="button"
             onClick={addEntry}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-parchment-700 hover:text-parchment-900 hover:bg-parchment-200/70 rounded transition-colors whitespace-nowrap shrink-0"
+            className="ase-btn inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-parchment-700 hover:text-parchment-900 hover:bg-parchment-200/70 rounded whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{t.addEntry}</span>
@@ -306,7 +316,7 @@ function NodeEditor({
         </div>
 
         {!collapsed && (
-          <div className="ps-5 pb-2 space-y-1">
+          <div className="ase-reveal ps-5 pb-2 space-y-1">
             {value.length === 0 ? (
               <p className="text-xs text-parchment-500 py-2">{t.noEntries}</p>
             ) : (
@@ -348,11 +358,11 @@ function NodeEditor({
             onClick={() => setCollapsed(!collapsed)}
             className="flex items-center gap-1.5 text-sm font-bold text-parchment-900 hover:text-ember-600 transition-colors"
           >
-            {collapsed ? (
-              <ChevronRight className="w-4 h-4 text-parchment-500 rtl:rotate-180" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-parchment-500" />
-            )}
+            <ChevronRight
+              className={`w-4 h-4 text-parchment-500 transition-transform duration-200 ${
+                collapsed ? 'rtl:rotate-180' : 'rotate-90'
+              }`}
+            />
             <span title={label}>{displayLabel}</span>
             <span className="text-xs font-normal text-parchment-500 tabular-nums ms-1">
               ({entries.length})
@@ -371,7 +381,7 @@ function NodeEditor({
         </div>
 
         {!collapsed && (
-          <div className="ps-5 pb-2">
+          <div className="ase-reveal ps-5 pb-2">
             {entries.map(([k, v]) => (
               <NodeEditor
                 key={k}

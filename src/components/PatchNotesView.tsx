@@ -6,17 +6,32 @@ import {
   type PatchNoteEntry,
 } from '../data/patchNotes';
 import type { LanguageCode } from '../data/translations';
+import { AtlyssLoadingIcon } from './AtlyssLoadingIcon';
 
 interface PatchNotesViewProps {
   language: LanguageCode;
+  initialNotes?: PatchNoteEntry[];
+  onNotesLoaded?: (notes: PatchNoteEntry[]) => void;
 }
 
-export function PatchNotesView({ language }: PatchNotesViewProps) {
-  const [notes, setNotes] = useState<PatchNoteEntry[]>(ATLYSS_PATCH_NOTES);
+export function PatchNotesView({
+  language,
+  initialNotes,
+  onNotesLoaded,
+}: PatchNotesViewProps) {
+  const [notes, setNotes] = useState<PatchNoteEntry[]>(
+    initialNotes && initialNotes.length > 0 ? initialNotes : ATLYSS_PATCH_NOTES
+  );
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
 
   const labels = PATCH_NOTES_LABELS[language];
+
+  useEffect(() => {
+    if (initialNotes && initialNotes.length > 0) {
+      setNotes(initialNotes);
+    }
+  }, [initialNotes]);
 
   const loadLiveNotes = async (signal?: AbortSignal) => {
     setLoading(true);
@@ -27,6 +42,7 @@ export function PatchNotesView({ language }: PatchNotesViewProps) {
       if (Array.isArray(data.notes) && data.notes.length > 0) {
         setNotes(data.notes);
         setSelectedIdx(0);
+        onNotesLoaded?.(data.notes);
       }
     } catch {
       // keep bundled patch notes fallback
@@ -73,7 +89,11 @@ export function PatchNotesView({ language }: PatchNotesViewProps) {
             aria-label={labels.toggle}
             className="inline-flex items-center justify-center p-2 rounded border border-parchment-300 bg-white/85 hover:bg-white text-parchment-800 transition-colors disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {loading ? (
+              <AtlyssLoadingIcon size="xs" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
           </button>
         </div>
       </div>

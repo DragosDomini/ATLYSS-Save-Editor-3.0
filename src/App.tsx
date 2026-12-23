@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
-  ChevronDown,
   ChevronRight,
   Copy,
   Download,
@@ -11,9 +10,15 @@ import {
 import {
   BUILTIN_FIELD_CONFIG,
   CONFIG_PRESETS,
+  createOverpoweredSave,
   DEMO_ATLYSS_SAVE,
+  isObtainableItem,
+  normalizeItemName,
   type ConfigPresetId,
   type EditorConfig,
+  type LiveItemsPayload,
+  type PlayableClass,
+  type PlayableRace,
 } from './data/atlyssItems';
 import {
   fmt,
@@ -26,7 +31,14 @@ import { RecursiveEditor } from './components/RecursiveEditor';
 import { ItemBrowser } from './components/ItemBrowser';
 import { GuideView } from './components/GuideView';
 import { PatchNotesView } from './components/PatchNotesView';
-import { PATCH_NOTES_LABELS } from './data/patchNotes';
+import { OpPresetDropdown } from './components/OpPresetDropdown';
+import { normalizeRaceName, RaceIcon } from './components/RaceIcon';
+import { AtlyssLoadingIcon } from './components/AtlyssLoadingIcon';
+import {
+  ATLYSS_PATCH_NOTES,
+  PATCH_NOTES_LABELS,
+  type PatchNoteEntry,
+} from './data/patchNotes';
 
 interface SaveFile {
   id: string;
@@ -75,6 +87,10 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [liveItemsData, setLiveItemsData] = useState<LiveItemsPayload | null>(null);
+  const [liveItemsLoading, setLiveItemsLoading] = useState(false);
+  const [patchNotes, setPatchNotes] = useState<PatchNoteEntry[]>(ATLYSS_PATCH_NOTES);
+  const [isReadingFiles, setIsReadingFiles] = useState(false);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const singleFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -105,6 +121,83 @@ export default function App() {
       if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     };
   }, []);
+
+  const fetchLiveItems = useCallback(async (force = false, signal?: AbortSignal) => {
+    setLiveItemsLoading(true);
+    try {
+      const res = await fetch(force ? '/api/items?refresh=1' : '/api/items', { signal });
+      if (!res.ok) return;
+      const data = (await res.json()) as LiveItemsPayload;
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        setLiveItemsData(data);
+      }
+    } catch {
+      // silent fallback to bundled item presets
+    } finally {
+      if (!signal?.aborted) setLiveItemsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchLiveItems(false, controller.signal);
+    return () => controller.abort();
+  }, [fetchLiveItems]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/patch-notes', { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { notes?: PatchNoteEntry[] } | null) => {
+        if (data && Array.isArray(data.notes) && data.notes.length > 0) {
+          setPatchNotes(data.notes);
+        }
+      })
+      .catch(() => {
+        // keep bundled patch notes fallback
+      });
+    return () => controller.abort();
+  }, []);
+
+  const latestGameVersion = useMemo(() => {
+    const versionPattern = /^(?:\d{5,6}\.[a-z0-9]+|Beta\s+\d+\.\d+\.\d+[a-z]?|\d+\.\d+\.\d+[a-z]?)$/i;
+    const match = patchNotes.find((note) => versionPattern.test(note.version.trim()));
+    return match ? match.version.trim() : ATLYSS_PATCH_NOTES[0].version;
+  }, [patchNotes]);
+
+  const combinedLiveOptions = useMemo(() => {
+    const base = CONFIG_PRESETS.combined.config._itemName?.options ?? [];
+    const unobtainable = new Set(
+      (liveItemsData?.unobtainable ?? []).map((n) => normalizeItemName(n).toLowerCase())
+    );
+    const merged = new Set<string>();
+    for (const opt of base) {
+      const name = normalizeItemName(opt);
+      if (name && isObtainableItem(name) && !unobtainable.has(name.toLowerCase())) {
+        merged.add(name);
+      }
+    }
+    for (const live of liveItemsData?.items ?? []) {
+      const name = normalizeItemName(live.name);
+      if (name && isObtainableItem(name) && !unobtainable.has(name.toLowerCase())) {
+        merged.add(name);
+      }
+    }
+    return Array.from(merged).sort((a, b) => a.localeCompare(b));
+  }, [liveItemsData]);
+
+  const effectiveConfig = useMemo<EditorConfig>(() => {
+    if (configPreset !== 'combined' || !liveItemsData?.items?.length) {
+      return config;
+    }
+    return {
+      ...config,
+      _itemName: {
+        displayName: config._itemName?.displayName ?? 'item name',
+        options: ['', ...combinedLiveOptions],
+      },
+    };
+  }, [config, configPreset, liveItemsData, combinedLiveOptions]);
 
   useEffect(() => {
     if (folderInputRef.current) {
@@ -160,43 +253,48 @@ export default function App() {
       const incoming = Array.from(fileList);
       if (incoming.length === 0) return;
 
+      setIsReadingFiles(true);
       const parsedFiles: SaveFile[] = [];
       let skipped = 0;
 
-      for (const file of incoming) {
-        try {
-          const text = await file.text();
-          const parsed = JSON.parse(text);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            const relPath =
-              (file as File & { webkitRelativePath?: string }).webkitRelativePath ||
-              file.name;
-            parsedFiles.push({
-              id: `${relPath}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              name: file.name,
-              path: relPath,
-              data: parsed as Record<string, unknown>,
-              originalSnapshot: JSON.stringify(parsed, null, 4),
-            });
-          } else {
+      try {
+        for (const file of incoming) {
+          try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const relPath =
+                (file as File & { webkitRelativePath?: string }).webkitRelativePath ||
+                file.name;
+              parsedFiles.push({
+                id: `${relPath}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                name: file.name,
+                path: relPath,
+                data: parsed as Record<string, unknown>,
+                originalSnapshot: JSON.stringify(parsed, null, 4),
+              });
+            } else {
+              skipped += 1;
+            }
+          } catch {
             skipped += 1;
           }
-        } catch {
-          skipped += 1;
         }
-      }
 
-      if (parsedFiles.length > 0) {
-        setFiles((prev) => [...prev, ...parsedFiles]);
-        setActiveFileId(parsedFiles[0].id);
-        setEditorMode('fields');
-        notify(
-          skipped > 0
-            ? fmt(t.loadedFilesSkippedNotice, { count: parsedFiles.length, skipped })
-            : fmt(t.loadedFilesNotice, { count: parsedFiles.length })
-        );
-      } else if (skipped > 0) {
-        notify(t.noValidFilesNotice);
+        if (parsedFiles.length > 0) {
+          setFiles((prev) => [...prev, ...parsedFiles]);
+          setActiveFileId(parsedFiles[0].id);
+          setEditorMode('fields');
+          notify(
+            skipped > 0
+              ? fmt(t.loadedFilesSkippedNotice, { count: parsedFiles.length, skipped })
+              : fmt(t.loadedFilesNotice, { count: parsedFiles.length })
+          );
+        } else if (skipped > 0) {
+          notify(t.noValidFilesNotice);
+        }
+      } finally {
+        setIsReadingFiles(false);
       }
     },
     [notify, t.loadedFilesNotice, t.loadedFilesSkippedNotice, t.noValidFilesNotice]
@@ -207,7 +305,7 @@ export default function App() {
       string,
       unknown
     >;
-    const id = `demo-${Date.now()}`;
+    const id = `demo-pebble-${Date.now()}`;
     const demo: SaveFile = {
       id,
       name: 'atl_characterProfile_0',
@@ -215,7 +313,32 @@ export default function App() {
       data: clone,
       originalSnapshot: JSON.stringify(clone, null, 4),
     };
-    setFiles((prev) => [demo, ...prev.filter((f) => !f.id.startsWith('demo-'))]);
+    setFiles((prev) => [demo, ...prev.filter((f) => !f.id.startsWith('demo-pebble-'))]);
+    setActiveFileId(id);
+    setEditorMode('fields');
+    notify(t.demoLoadedNotice);
+  };
+
+  const handleLoadOverpoweredDemo = (race: PlayableRace, classTag: PlayableClass) => {
+    const opSave = createOverpoweredSave({
+      race,
+      classTag,
+      itemNames: combinedLiveOptions,
+    }) as Record<string, unknown>;
+    const key = `${race.toLowerCase()}-${classTag.toLowerCase()}`;
+    const id = `demo-op-${key}-${Date.now()}`;
+    const filename = `atl_characterProfile_${race.toLowerCase()}_${classTag.toLowerCase()}`;
+    const demo: SaveFile = {
+      id,
+      name: filename,
+      path: `profileCollections/${filename}`,
+      data: opSave,
+      originalSnapshot: JSON.stringify(opSave, null, 4),
+    };
+    setFiles((prev) => [
+      demo,
+      ...prev.filter((f) => !f.id.startsWith(`demo-op-${key}-`)),
+    ]);
     setActiveFileId(id);
     setEditorMode('fields');
     notify(t.demoLoadedNotice);
@@ -362,7 +485,7 @@ export default function App() {
           src="/image/atlyss_save_editor_logo.png"
           alt={`ATLYSS ${t.title}`}
           referrerPolicy="no-referrer"
-          className="w-[300px] sm:w-[420px] h-auto object-contain select-none"
+          className="ase-float-logo w-[300px] sm:w-[420px] h-auto object-contain select-none"
         />
         <h1 id="title" className="sr-only">
           ATLYSS {t.title}
@@ -371,8 +494,8 @@ export default function App() {
 
       {/* Main Centered GUI — exact ASE.html vertical order inside a clean faded-glass parchment sheet */}
       <main
-        className={`ase-panel w-full max-w-4xl rounded-lg p-6 sm:p-8 space-y-6 transition-colors ${
-          isDragging ? 'ring-2 ring-ember-500' : ''
+        className={`ase-panel ase-enter-fade w-full max-w-4xl rounded-lg p-6 sm:p-8 space-y-6 transition-all duration-200 ${
+          isDragging ? 'ring-2 ring-ember-500 scale-[1.005]' : ''
         }`}
       >
         {/* 1. Select Language */}
@@ -422,7 +545,7 @@ export default function App() {
               className="rounded border border-parchment-400 bg-white/95 px-3 py-1.5 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
             >
               <option value="combined">
-                {fmt(t.presetCombined, { count: CONFIG_PRESETS.combined.count })}
+                {fmt(t.presetCombined, { count: combinedLiveOptions.length })}
               </option>
               <option value="current">
                 {fmt(t.presetCurrent, { count: CONFIG_PRESETS.current.count })}
@@ -439,7 +562,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => configInputRef.current?.click()}
-              className="rounded border border-parchment-400 bg-white/85 hover:bg-white px-3 py-1.5 text-xs font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+              className="ase-btn rounded border border-parchment-400 bg-white/85 hover:bg-white px-3 py-1.5 text-xs font-bold text-parchment-900 whitespace-nowrap shrink-0"
             >
               {t.chooseJson}
             </button>
@@ -459,26 +582,32 @@ export default function App() {
             <button
               type="button"
               onClick={() => folderInputRef.current?.click()}
-              className="rounded bg-ember-500 hover:bg-ember-600 px-4 py-2 text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+              className="ase-btn rounded bg-ember-500 hover:bg-ember-600 px-4 py-2 text-sm font-bold text-white whitespace-nowrap shrink-0"
             >
               {t.folderButton}
             </button>
             <button
               type="button"
               onClick={() => singleFileInputRef.current?.click()}
-              className="rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-sm font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+              className="ase-btn rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-sm font-bold text-parchment-900 whitespace-nowrap shrink-0"
             >
               {t.loadSingleFile}
             </button>
             <button
               type="button"
               onClick={handleLoadDemo}
-              className="rounded border border-parchment-300 bg-parchment-100/80 hover:bg-parchment-200 px-3.5 py-2 text-sm font-bold text-parchment-800 transition-colors whitespace-nowrap shrink-0"
+              className="ase-btn rounded border border-parchment-300 bg-parchment-100/80 hover:bg-parchment-200 px-3.5 py-2 text-sm font-bold text-parchment-800 whitespace-nowrap shrink-0"
             >
               {t.loadDemo}
             </button>
+            <OpPresetDropdown onSelect={handleLoadOverpoweredDemo} />
           </div>
           <p className="text-xs text-parchment-700">{t.dropHint}</p>
+          {isReadingFiles && (
+            <div className="pt-1">
+              <AtlyssLoadingIcon size="sm" />
+            </div>
+          )}
         </section>
 
         {/* 4. Selected Files */}
@@ -500,26 +629,39 @@ export default function App() {
                 const selected = file.id === activeFileId;
                 const dirty =
                   JSON.stringify(file.data, null, 4) !== file.originalSnapshot;
+                const fileRace = normalizeRaceName(file.data._raceTag);
                 return (
                   <li
                     key={file.id}
-                    className={`flex items-center justify-between px-3 py-1.5 text-start text-xs ${
+                    className={`ase-reveal group flex items-center justify-between px-3 py-1.5 text-start text-xs transition-colors duration-150 ${
                       selected ? 'bg-parchment-200/80 font-bold' : 'hover:bg-parchment-100/70'
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => setActiveFileId(file.id)}
-                      className="flex-1 min-w-0 truncate text-parchment-900 text-start"
+                      className="flex-1 min-w-0 flex items-center gap-2 text-parchment-900 text-start"
                     >
-                      {file.name}
-                      {dirty && <span className="ms-1.5 text-ember-600">*</span>}
+                      {fileRace && (
+                        <RaceIcon
+                          race={fileRace}
+                          size="xs"
+                          className="group-hover:scale-110"
+                        />
+                      )}
+                      <span className="truncate">{file.name}</span>
+                      {fileRace && (
+                        <span className="shrink-0 text-[11px] font-medium text-parchment-600">
+                          {fileRace}
+                        </span>
+                      )}
+                      {dirty && <span className="text-ember-600">*</span>}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleRemoveFile(file.id)}
                       aria-label={`${t.removeLabel} ${file.name}`}
-                      className="p-1 text-parchment-500 hover:text-red-700"
+                      className="p-1 text-parchment-500 hover:text-red-700 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -579,15 +721,60 @@ export default function App() {
             )}
           </div>
 
+          {activeFile && (() => {
+            const activeRace = normalizeRaceName(activeFile.data._raceTag);
+            const activeClass =
+              typeof activeFile.data._classTag === 'string'
+                ? activeFile.data._classTag.trim()
+                : '';
+            const activeNick =
+              typeof activeFile.data._nickName === 'string'
+                ? activeFile.data._nickName.trim()
+                : '';
+            const statsObj =
+              activeFile.data._statsProfile &&
+              typeof activeFile.data._statsProfile === 'object'
+                ? (activeFile.data._statsProfile as Record<string, unknown>)
+                : null;
+            const activeLevel = statsObj && typeof statsObj._currentLevel === 'number'
+              ? statsObj._currentLevel
+              : null;
+
+            if (!activeRace && !activeClass && !activeNick) return null;
+
+            return (
+              <div
+                key={`${activeFile.id}-${activeRace ?? 'none'}`}
+                className="ase-reveal w-full flex items-center justify-between gap-3 rounded border border-parchment-300/80 bg-parchment-100/75 px-3.5 py-2 text-start"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {activeRace && <RaceIcon race={activeRace} size="md" />}
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-parchment-900 truncate">
+                      {activeNick || activeFile.name}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-parchment-700">
+                      {activeRace && <span>{activeRace}</span>}
+                      {activeRace && activeClass && <span>·</span>}
+                      {activeClass && <span>{activeClass}</span>}
+                      {activeLevel !== null && <span>· Lv. {activeLevel}</span>}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {activeFile && (
             <div
+              key={activeFile.id}
               id="editor-content"
-              className="w-full text-start border border-parchment-300/80 rounded bg-white/70 p-4 sm:p-5 max-h-[540px] overflow-y-auto"
+              className="ase-reveal w-full text-start border border-parchment-300/80 rounded bg-white/70 p-4 sm:p-5 max-h-[540px] overflow-y-auto"
             >
               {editorMode === 'fields' ? (
                 <RecursiveEditor
                   data={activeFile.data}
-                  config={config}
+                  config={effectiveConfig}
                   t={t}
                   onChange={updateActiveData}
                 />
@@ -627,7 +814,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleRevert}
-                  className="inline-flex items-center gap-1.5 rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-xs font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+                  className="ase-btn inline-flex items-center gap-1.5 rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-xs font-bold text-parchment-900 whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>{t.resetButton}</span>
@@ -637,7 +824,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleCopyJson}
-                  className="inline-flex items-center gap-1.5 rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-xs font-bold text-parchment-900 transition-colors whitespace-nowrap shrink-0"
+                  className="ase-btn inline-flex items-center gap-1.5 rounded border border-parchment-400 bg-white/85 hover:bg-white px-3.5 py-2 text-xs font-bold text-parchment-900 whitespace-nowrap shrink-0"
                 >
                   {copied ? (
                     <Check className="w-3.5 h-3.5 text-green-700" />
@@ -651,7 +838,7 @@ export default function App() {
                 id="save-button"
                 type="button"
                 onClick={handleDownload}
-                className="inline-flex items-center gap-2 rounded bg-ember-500 hover:bg-ember-600 px-5 py-2.5 text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+                className="ase-btn inline-flex items-center gap-2 rounded bg-ember-500 hover:bg-ember-600 px-5 py-2.5 text-sm font-bold text-white whitespace-nowrap shrink-0"
               >
                 <Download className="w-4 h-4" />
                 <span>{t.saveButton}</span>
@@ -668,11 +855,11 @@ export default function App() {
               onClick={() => setShowItems((v) => !v)}
               className="inline-flex items-center gap-1 text-parchment-800 hover:text-ember-600 transition-colors"
             >
-              {showItems ? (
-                <ChevronDown className="w-4 h-4" />
-              ) : (
-                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-              )}
+              <ChevronRight
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  showItems ? 'rotate-90' : 'rtl:rotate-180'
+                }`}
+              />
               <span>{t.itemListToggle}</span>
             </button>
             <button
@@ -680,11 +867,11 @@ export default function App() {
               onClick={() => setShowGuide((v) => !v)}
               className="inline-flex items-center gap-1 text-parchment-800 hover:text-ember-600 transition-colors"
             >
-              {showGuide ? (
-                <ChevronDown className="w-4 h-4" />
-              ) : (
-                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-              )}
+              <ChevronRight
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  showGuide ? 'rotate-90' : 'rtl:rotate-180'
+                }`}
+              />
               <span>{t.guideToggle}</span>
             </button>
             <button
@@ -692,30 +879,41 @@ export default function App() {
               onClick={() => setShowPatchNotes((v) => !v)}
               className="inline-flex items-center gap-1 text-parchment-800 hover:text-ember-600 transition-colors"
             >
-              {showPatchNotes ? (
-                <ChevronDown className="w-4 h-4" />
-              ) : (
-                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-              )}
+              <ChevronRight
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  showPatchNotes ? 'rotate-90' : 'rtl:rotate-180'
+                }`}
+              />
               <span>{PATCH_NOTES_LABELS[language].toggle}</span>
             </button>
           </div>
 
           {showItems && (
-            <div className="pt-4 border-t border-parchment-300/50">
-              <ItemBrowser language={language} t={t} onNotify={notify} />
+            <div className="ase-reveal pt-4 border-t border-parchment-300/50">
+              <ItemBrowser
+                language={language}
+                t={t}
+                onNotify={notify}
+                liveData={liveItemsData}
+                liveLoading={liveItemsLoading}
+                onRefreshLive={() => void fetchLiveItems(true)}
+              />
             </div>
           )}
 
           {showGuide && (
-            <div className="pt-4 border-t border-parchment-300/50">
+            <div className="ase-reveal pt-4 border-t border-parchment-300/50">
               <GuideView language={language} t={t} onNotify={notify} />
             </div>
           )}
 
           {showPatchNotes && (
-            <div className="pt-4 border-t border-parchment-300/50">
-              <PatchNotesView language={language} />
+            <div className="ase-reveal pt-4 border-t border-parchment-300/50">
+              <PatchNotesView
+                language={language}
+                initialNotes={patchNotes}
+                onNotesLoaded={setPatchNotes}
+              />
             </div>
           )}
         </section>
@@ -723,14 +921,14 @@ export default function App() {
 
       <footer className="w-full max-w-4xl mt-6 text-center text-xs text-parchment-900/80">
         Originally created by <span className="font-bold">JingShing</span> · Updated by{' '}
-        <span className="font-bold">CyndyrAeternum/DragosDomini</span> · © 2026 · Save Editor v3.0 · ATLYSS 12026.a3
+        <span className="font-bold">CyndyrAeternum/DragosDomini</span> · © 2026 · Save Editor v3.0 · ATLYSS {latestGameVersion}
       </footer>
 
       {/* Notice toast */}
       {notice && (
         <div
           role="status"
-          className="fixed bottom-5 end-5 z-50 rounded bg-parchment-900 text-parchment-50 px-4 py-2 text-xs font-bold shadow-lg"
+          className="ase-toast-in fixed bottom-5 end-5 z-50 rounded bg-parchment-900 text-parchment-50 px-4 py-2 text-xs font-bold shadow-lg"
         >
           {notice}
         </div>

@@ -1,26 +1,40 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Search } from 'lucide-react';
+import { Check, Copy, RefreshCw, Search } from 'lucide-react';
 import {
   DEFAULT_CONFIG,
   getItemAddedVersion,
   isObtainableItem,
   ITEM_UPDATE_VERSIONS,
+  normalizeItemName,
   parseLevelItemText,
   type CatalogItem,
   type ItemCategoryKey,
   type ItemUpdateVersion,
+  type LiveItemsPayload,
 } from '../data/atlyssItems';
 import { UPDATE_FILTER_LABELS } from '../data/updateLabels';
 import { fmt, type LanguageCode, type TranslationSet } from '../data/translations';
+import { ItemIcon } from './ItemIcon';
+import { AtlyssLoadingIcon } from './AtlyssLoadingIcon';
 
 interface ItemBrowserProps {
   language: LanguageCode;
   t: TranslationSet;
   onNotify: (msg: string) => void;
+  liveData?: LiveItemsPayload | null;
+  liveLoading?: boolean;
+  onRefreshLive?: () => void;
 }
 
-export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
-  const [items, setItems] = useState<CatalogItem[]>([]);
+export function ItemBrowser({
+  language,
+  t,
+  onNotify,
+  liveData,
+  liveLoading = false,
+  onRefreshLive,
+}: ItemBrowserProps) {
+  const [baseItems, setBaseItems] = useState<CatalogItem[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'ALL' | ItemCategoryKey>('ALL');
   const [updateFilter, setUpdateFilter] = useState<'ALL' | ItemUpdateVersion>('ALL');
@@ -46,7 +60,7 @@ export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
         for (const item of currentItems) {
           merged.set(item.name.toLowerCase(), item);
         }
-        // Add legacy Beta 1.5.8a items that were not in the 72025.a3 list
+        // Add legacy Beta 1.5.8a items and mark items that existed since Beta 1.5.8a
         for (const item of legacyItems) {
           const key = item.name.toLowerCase();
           if (!merged.has(key)) {
@@ -58,7 +72,7 @@ export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
         }
 
         if (merged.size > 0) {
-          setItems(Array.from(merged.values()));
+          setBaseItems(Array.from(merged.values()));
         } else {
           const fallback = (DEFAULT_CONFIG._itemName?.options ?? [])
             .filter(isObtainableItem)
@@ -68,7 +82,7 @@ export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
               level: null,
               addedIn: getItemAddedVersion(name),
             }));
-          setItems(fallback);
+          setBaseItems(fallback);
         }
       })
       .finally(() => {
@@ -78,6 +92,55 @@ export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
       active = false;
     };
   }, []);
+
+  // Merge bundled baseline dumps with dynamically fetched live wiki items
+  const items = useMemo(() => {
+    const unobtainableSet = new Set(
+      (liveData?.unobtainable ?? []).map((name) => normalizeItemName(name).toLowerCase())
+    );
+    const merged = new Map<string, CatalogItem>();
+
+    for (const item of baseItems) {
+      const key = normalizeItemName(item.name).toLowerCase();
+      if (unobtainableSet.has(key) || !isObtainableItem(item.name)) continue;
+      merged.set(key, item);
+    }
+
+    if (liveData?.items?.length) {
+      const liveVersionLabel = liveData.wikiVersion?.trim() || 'Live';
+      for (const liveItem of liveData.items) {
+        const name = normalizeItemName(liveItem.name);
+        const key = name.toLowerCase();
+        if (!name || unobtainableSet.has(key) || !isObtainableItem(name)) continue;
+
+        const existing = merged.get(key);
+        if (existing) {
+          merged.set(key, {
+            ...existing,
+            level: existing.level ?? liveItem.level,
+            category: existing.category === 'misc' ? liveItem.category : existing.category,
+          });
+        } else {
+          merged.set(key, {
+            name,
+            category: liveItem.category,
+            level: liveItem.level,
+            addedIn: liveVersionLabel,
+          });
+        }
+      }
+    }
+
+    return Array.from(merged.values());
+  }, [baseItems, liveData]);
+
+  const availableUpdates = useMemo(() => {
+    const set = new Set<string>(ITEM_UPDATE_VERSIONS);
+    items.forEach((item) => {
+      if (item.addedIn) set.add(item.addedIn);
+    });
+    return Array.from(set);
+  }, [items]);
 
   const categories = useMemo(() => {
     const set = new Set<ItemCategoryKey>();
@@ -149,7 +212,7 @@ export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
             className="px-2.5 py-1.5 rounded border border-parchment-300 bg-white/95 text-sm text-parchment-900 focus:outline-none focus:border-ember-500"
           >
             <option value="ALL">{ul.allUpdates}</option>
-            {ITEM_UPDATE_VERSIONS.map((ver) => (
+            {availableUpdates.map((ver) => (
               <option key={ver} value={ver}>
                 {ver}
               </option>
@@ -177,11 +240,30 @@ export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
             <option value="name">{t.sortName}</option>
             <option value="level">{t.sortLevel}</option>
           </select>
+
+          {onRefreshLive && (
+            <button
+              type="button"
+              onClick={onRefreshLive}
+              disabled={liveLoading}
+              aria-label={t.itemCatalogTitle}
+              title={t.itemCatalogTitle}
+              className="inline-flex items-center justify-center p-2 rounded border border-parchment-300 bg-white/85 hover:bg-white text-parchment-800 transition-colors disabled:opacity-50"
+            >
+              {liveLoading ? (
+                <AtlyssLoadingIcon size="xs" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
       {loading ? (
-        <div className="py-10 text-center text-sm text-parchment-600">{t.loadingCatalog}</div>
+        <div className="py-10 text-center">
+          <AtlyssLoadingIcon size="lg" label={t.loadingCatalog} />
+        </div>
       ) : filtered.length === 0 ? (
         <div className="py-10 text-center text-sm text-parchment-600">{t.noItemsMatch}</div>
       ) : (
@@ -202,19 +284,22 @@ export function ItemBrowser({ language, t, onNotify }: ItemBrowserProps) {
                   key={`${item.category}-${item.name}`}
                   className="border-b border-parchment-300/50 hover:bg-parchment-100/60 transition-colors"
                 >
-                  <td className="py-2 pe-4 text-sm font-medium text-parchment-900">
-                    {item.name}
+                  <td className="py-1.5 pe-4 text-sm font-medium text-parchment-900">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ItemIcon name={item.name} category={item.category} />
+                      <span className="truncate">{item.name}</span>
+                    </div>
                   </td>
-                  <td className="py-2 pe-4 text-xs text-parchment-600">
+                  <td className="py-1.5 pe-4 text-xs text-parchment-600">
                     {t.categories[item.category] ?? item.category}
                   </td>
-                  <td className="py-2 pe-4 text-xs font-mono text-parchment-700 whitespace-nowrap">
+                  <td className="py-1.5 pe-4 text-xs font-mono text-parchment-700 whitespace-nowrap">
                     {item.addedIn}
                   </td>
-                  <td className="py-2 pe-4 text-xs font-mono tabular-nums text-end text-parchment-700">
+                  <td className="py-1.5 pe-4 text-xs font-mono tabular-nums text-end text-parchment-700">
                     {item.level !== null ? item.level : '—'}
                   </td>
-                  <td className="py-2 text-end">
+                  <td className="py-1.5 text-end">
                     <button
                       type="button"
                       onClick={() => copyItemName(item.name)}

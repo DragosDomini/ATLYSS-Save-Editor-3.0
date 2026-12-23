@@ -25,9 +25,15 @@ export const UNOBTAINABLE_ITEMS = new Set<string>([
   'Bronze Arrows',
 ]);
 
+const WEAPON_TAG_SUFFIX_RE =
+  /\s+\((?:Melee|Heavy Melee|Ranged|Range Weapon|Katars|Polearm|Magic Bell|Magic Scepter|(?:Bow|Fist Weapons?|Great Weapon|Hammer|Mace|Magic Bell|Polearm|Scepter|Shotgun|Sword),\s*(?:Strength|Dexterity|Mind))\)$/i;
+
 export function normalizeItemName(name: string): string {
   const trimmed = name.trim();
   if (trimmed === 'woodFishRod') return 'Wooden Rod';
+  if (!/^skill scroll\b/i.test(trimmed)) {
+    return trimmed.replace(WEAPON_TAG_SUFFIX_RE, '').trim();
+  }
   return trimmed;
 }
 
@@ -201,12 +207,26 @@ export type ItemCategoryKey =
   | 'item'
   | 'misc';
 
-export type ItemUpdateVersion = 'Beta 1.5.8a' | '72025.a3';
+export type ItemUpdateVersion = string;
 
-export const ITEM_UPDATE_VERSIONS: readonly ItemUpdateVersion[] = [
+export const ITEM_UPDATE_VERSIONS: readonly string[] = [
   'Beta 1.5.8a',
   '72025.a3',
 ];
+
+export interface LiveCatalogItem {
+  name: string;
+  category: ItemCategoryKey;
+  level: number | null;
+}
+
+export interface LiveItemsPayload {
+  items: LiveCatalogItem[];
+  unobtainable: string[];
+  wikiVersion: string | null;
+  updatedAt?: string;
+  source?: string;
+}
 
 const legacyItemNameSet = new Set(
   (CONFIG_LEGACY._itemName?.options ?? [])
@@ -346,3 +366,78 @@ export const DEMO_ATLYSS_SAVE = {
     _capeVisible: true,
   },
 };
+
+export type PlayableRace = (typeof PLAYABLE_RACES)[number];
+export type PlayableClass = (typeof PLAYABLE_CLASSES)[number];
+
+export const CLASS_ID_BY_CLASS: Record<PlayableClass, number> = {
+  Novice: 0,
+  Fighter: 1,
+  Mystic: 2,
+  Bandit: 3,
+  Paladin: 1,
+  Magus: 2,
+  Bishop: 2,
+};
+
+function isLikelyStackable(name: string): boolean {
+  return /\b(potion|tonic|clove|magiclove|tome|scroll|dye|ore|ingot|log|stick|cluster|gem|core|pearl|badge|ear|ears|eye|fang|spine|nail|wing|foot|head|hide|dust|fern|rose|boot|rock|coal|fish|shrimp|eel|sugeel|sugshrimp|bonefish|carrot|note|pg\.|bond|stone|drive|gear|pouch|gland|beard|tooth|antennae)\b/i.test(
+    name
+  );
+}
+
+/**
+ * Generates a max-level (Lv. 40) overpowered save file for any playable race and class,
+ * stocked with the provided obtainable item list (defaults to the combined catalog).
+ */
+export function createOverpoweredSave(options?: {
+  race?: PlayableRace;
+  classTag?: PlayableClass;
+  itemNames?: string[];
+}) {
+  const race: PlayableRace = options?.race ?? 'Kubold';
+  const classTag: PlayableClass = options?.classTag ?? 'Paladin';
+  const source =
+    options?.itemNames && options.itemNames.length > 0
+      ? options.itemNames
+      : (COMBINED_CONFIG._itemName?.options ?? []).filter(isObtainableItem);
+
+  const uniqueItems = Array.from(
+    new Set(source.map((n) => normalizeItemName(n)).filter(isObtainableItem))
+  );
+
+  return {
+    _nickName: '',
+    _raceTag: race,
+    _classTag: classTag,
+    _classID: CLASS_ID_BY_CLASS[classTag],
+    _statsProfile: {
+      _currentLevel: 40,
+      _currentExp: 9999999,
+      _currency: 9999999,
+      _skillPoints: 99,
+      _attributePoints: 99,
+      _attributes: {
+        _strength: 99,
+        _mind: 99,
+        _dexterity: 99,
+        _vitality: 99,
+      },
+    },
+    _inventoryProfile: {
+      _heldItems: uniqueItems.map((itemName, index) => ({
+        _itemName: itemName,
+        _quantity: isLikelyStackable(itemName) ? 99 : 1,
+        _slotNumber: index,
+      })),
+    },
+    _questProgress: {
+      _completedQuests: 99,
+      _activeQuest: '',
+    },
+    _settings: {
+      _helmVisible: true,
+      _capeVisible: true,
+    },
+  };
+}
