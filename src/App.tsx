@@ -25,6 +25,8 @@ import {
 import { RecursiveEditor } from './components/RecursiveEditor';
 import { ItemBrowser } from './components/ItemBrowser';
 import { GuideView } from './components/GuideView';
+import { PatchNotesView } from './components/PatchNotesView';
+import { PATCH_NOTES_LABELS } from './data/patchNotes';
 
 interface SaveFile {
   id: string;
@@ -69,6 +71,7 @@ export default function App() {
   const [stripJsonExt, setStripJsonExt] = useState(true);
   const [showItems, setShowItems] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [showPatchNotes, setShowPatchNotes] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -684,6 +687,18 @@ export default function App() {
               )}
               <span>{t.guideToggle}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setShowPatchNotes((v) => !v)}
+              className="inline-flex items-center gap-1 text-parchment-800 hover:text-ember-600 transition-colors"
+            >
+              {showPatchNotes ? (
+                <ChevronDown className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+              )}
+              <span>{PATCH_NOTES_LABELS[language].toggle}</span>
+            </button>
           </div>
 
           {showItems && (
@@ -695,6 +710,12 @@ export default function App() {
           {showGuide && (
             <div className="pt-4 border-t border-parchment-300/50">
               <GuideView language={language} t={t} onNotify={notify} />
+            </div>
+          )}
+
+          {showPatchNotes && (
+            <div className="pt-4 border-t border-parchment-300/50">
+              <PatchNotesView language={language} />
             </div>
           )}
         </section>
