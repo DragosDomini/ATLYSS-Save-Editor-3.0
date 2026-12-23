@@ -77,3 +77,11 @@ Originally made by **[JingShing](https://github.com/JingShing/ATLYSS-Save-Editor
 Updated by **CyndyrAeternum/DragosDomini** · © 2026
 
 Released under the [BSD 3-Clause License](LICENSE).
+
+---
+
+## Disclaimer
+
+I didnt create this version alone, I needed help translating every new language added so I used Ai to help me.
+
+The Atlyss assets and audio used in the project are the respective property of Kiseff/KisSoft, aka the makers of atlyss, they should know this is a original fan project that doesnt intend to steal their work, only apply a tool the users can use to make the game (slightly) better.
